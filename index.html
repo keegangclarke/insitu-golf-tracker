@@ -172,7 +172,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:36px}
 <script>
 (()=>{
 'use strict';
-const VERSION='1.0';
+const VERSION='1.1';
 const EVENT='401921633';
 const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
              'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
@@ -380,15 +380,36 @@ async function loadGeo(force){
   const c=LS.get('ig_geo',null);let had=false;
   if(!force&&c&&Array.isArray(c.holes)&&c.holes.length){setGeo(c,true);had=true;if(Date.now()-c.t<5*864e5)return}
   if(!had){S.geoState='loading';paintMsg()}
-  const q='[out:json][timeout:25];(way["golf"~"^(hole|green)$"]('+BBOX+');nwr["leisure"="golf_course"]('+BBOX+'););out tags geom;';
+  const q='[out:json][timeout:25];(nwr["golf"]('+BBOX+');nwr["leisure"="golf_course"]('+BBOX+'););out tags geom;';
   let err=null;
   for(const u of OVERPASS){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),28000);
     try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal});
-      if(!r.ok)throw new Error('HTTP '+r.status);const G=parseOverpass(await r.json()),holes=pickCourse(G);
+      if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();S.geoRaw=(j&&j.elements)||[];const G=parseOverpass(j),holes=pickCourse(G);
       if(!holes.length){err=new Error('OpenStreetMap has no numbered holes here');break}
       const geo={t:Date.now(),holes};LS.set('ig_geo',geo);setGeo(geo,!had);return}
     catch(e){err=e.name==='AbortError'?new Error('timed out'):e}finally{clearTimeout(to)}}
   if(!had){S.geoState='fail';S.geoErr=String(err&&err.message||err);paintMsg();render()}
+}
+
+function courseDump(){                                  // what OpenStreetMap holds for the resort's golf courses, compact enough to paste
+  const els=S.geoRaw||[],r5=v=>v.toFixed(5),out=[],cnt={};
+  for(const e of els){const t=e.tags||{},kind=t.golf||(t.leisure==='golf_course'?'course':'');if(!kind)continue;cnt[kind]=(cnt[kind]||0)+1;
+    if(/^(bunker|rough|cartpath|path|driving_range|out_of_bounds)$/.test(kind))continue;
+    let pts=[];if(e.type==='node')pts=[[e.lat,e.lon]];else if(Array.isArray(e.geometry))pts=e.geometry.map(q=>[q.lat,q.lon]);else if(e.members)e.members.forEach(m=>{if(m.geometry)pts=pts.concat(m.geometry.map(q=>[q.lat,q.lon]))});
+    if(!pts.length&&e.bounds)pts=[[e.bounds.minlat,e.bounds.minlon],[e.bounds.maxlat,e.bounds.maxlon]];
+    if(!pts.length)continue;
+    const tag=[t.ref||'',t.name||'',t.par||''].join('~').replace(/[|\n]/g,' ');let geo;
+    if(kind==='hole'||e.type==='node')geo=pts.map(q=>r5(q[0])+','+r5(q[1])).join(';');
+    else{const c=centroid(pts),step=Math.max(1,Math.floor(pts.length/40));let a=pts[0],b=pts[0],best=0;       // centre, then the two corners farthest apart
+      for(let i=0;i<pts.length;i+=step)for(let k=i+step;k<pts.length;k+=step){const d=dist(pts[i],pts[k]);if(d>best){best=d;a=pts[i];b=pts[k]}}
+      geo=r5(c[0])+','+r5(c[1])+';'+r5(a[0])+','+r5(a[1])+';'+r5(b[0])+','+r5(b[1])}
+    out.push(kind+'|'+e.type[0]+e.id+'|'+tag+'|'+geo)}
+  return 'IGT course data v1, '+els.length+' elements, '+JSON.stringify(cnt)+'\n'+out.join('\n');
+}
+function copyDump(){
+  const txt=courseDump(),done=ok=>{S.dump=ok?'':txt;S.copyMsg=ok?'Copied '+Math.max(1,Math.round(txt.length/1024))+' KB of course data. Paste it into the chat with Claude.':'';paintMsg();
+    if(ok)setTimeout(()=>{S.copyMsg='';paintMsg()},12000);else{show('watch');setTimeout(()=>{const t=$('#dump');if(t){t.scrollIntoView();t.focus();t.select()}},150)}};
+  try{navigator.clipboard.writeText(txt).then(()=>done(true),()=>done(false))}catch(e){done(false)}
 }
 
 /* ---------- map ---------- */
@@ -436,10 +457,11 @@ function paintHeading(){const el=meMk&&meMk.getElement&&meMk.getElement(),i=el&&
 function paintFab(){const b=$('#fab-loc');if(b)b.classList.toggle('on',S.gps==='on'&&S.followMe)}
 function paintMsg(){
   let t='';
-  if(S.pickMe)t='Tap the map where you are standing.';
+  if(S.copyMsg)t=S.copyMsg;
+  else if(S.pickMe)t='Tap the map where you are standing.';
   else if(S.geoState==='nomap')t='The map library did not load. Check your signal and reload the page.';
   else if(S.geoState==='loading')t='Loading the hole layout…';
-  else if(S.geoState==='fail')t='Hole layout did not load ('+S.geoErr+'). Tap to retry.';
+  else if(S.geoState==='fail')t=S.geoRaw&&S.geoRaw.length?'OpenStreetMap has no numbered holes for this course. Tap here to copy what it does have, then paste it into the chat with Claude.':'Hole layout did not load ('+S.geoErr+'). Tap to retry.';
   else if(S.gps==='asking')t='Waiting for your position…';
   else if(S.gps==='denied')t='Location is blocked for this site. Open the Watch tab for the fix.';
   else if(!S.feed.live&&S.groups.length)t='Group positions are estimates from tee times.';
@@ -535,7 +557,7 @@ function renderWatch(){
     h+='<p>'+(S.me.manual?'Spot set by hand.':'GPS on, accurate to about '+Math.max(1,Math.round(S.me.acc))+' m.')+(nr?(nr.d>5000?' You are '+metres(nr.d)+' from the course.':' Nearest: <b>'+nr.h+(nr.kind==='tee'?' tee':' green')+'</b>, '+metres(nr.d)+' '+compass(bearing(me,nr.ll))+'.'):'')+'</p>';
     h+='<div class="btns"><button class="btn" data-act="locate">Show me on the map</button><button class="btn alt" data-act="pick">Set my spot by hand</button></div>';
   }else{
-    h+=S.gps==='denied'?'<p><b>Location is blocked for this site.</b> In Safari tap the page menu at the left of the address bar, then Website Settings, then Location, and choose Allow. Reload the page afterwards.</p>':S.gps==='none'?'<p>This browser has no location service.</p>':S.gps==='error'?'<p>No position yet ('+esc(S.gpsMsg)+'). Step into the open and try again.</p>':'<p>Turn on GPS to see yourself on the map and get walking times.</p>';
+    h+=S.gps==='denied'?'<p><b>Safari is refusing location for this page.</b> In iPhone Settings open Privacy &amp; Security, Location Services, Safari Websites and choose While Using the App. Then open Settings, Apps, Safari, Location and choose Ask. Come back, reload, tap Use my GPS and choose Allow.</p>':S.gps==='none'?'<p>This browser has no location service.</p>':S.gps==='error'?'<p>No position yet ('+esc(S.gpsMsg)+'). Step into the open and try again.</p>':'<p>Turn on GPS to see yourself on the map and get walking times.</p>';
     h+='<div class="btns"><button class="btn" data-act="locate">Use my GPS</button><button class="btn alt" data-act="pick">Set my spot by hand</button></div>';
   }
   h+='</div>';
@@ -551,7 +573,7 @@ function renderWatch(){
     for(const b of hb)h+='<div class="sug" data-act="spot" data-ll="'+b.ll[0].toFixed(6)+','+b.ll[1].toFixed(6)+'"><div class="w">'+b.spots.length+'<small>views</small></div><div><b>'+b.spots.map(q=>q.h+(q.kind==='tee'?' tee':' green')).join(' · ')+'</b><span>'+b.traffic+' group visits in the next 40 min'+(me&&nearest(me).d<=5000?'; '+mins(walkMin(me,b.ll))+' walk':'')+'</span></div></div>'}}
   const total=(S.groups[0]?S.groups[0].en[17]:279)*pace();
   h+='<div class="h">Pace of play</div><div class="box"><p>A round is taking about <b>'+Math.floor(total/60)+' h '+String(Math.round(total%60)).padStart(2,'0')+'</b>'+(S.paceUser?' (set by you).':S.paceAuto?' (measured from live scores).':' (typical for three-balls).')+' If groups show ahead of where you see them, slide right.</p><input type="range" id="pace" min="0.85" max="1.35" step="0.01" value="'+pace().toFixed(2)+'" aria-label="Pace of play"><div class="btns"><button class="btn alt" data-act="pace-auto">Reset pace</button></div><p style="margin-top:8px">Faster fix: tap a group on the map, then choose the hole you can see them on.</p></div>';
-  h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> '+(geo?S.geo.holes.length+' holes from OpenStreetMap.':S.geoState==='loading'?'loading…':'not loaded ('+esc(S.geoErr||S.geoState)+').')+'</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<div class="btns"><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a><button class="btn alt" data-act="reload-geo">Reload hole layout</button></div><p style="margin-top:8px">Your position stays on this phone. Version '+VERSION+'.</p></div>';
+  h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> '+(geo?S.geo.holes.length+' holes from OpenStreetMap.':S.geoState==='loading'?'loading…':'not loaded ('+esc(S.geoErr||S.geoState)+').')+'</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<div class="btns"><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a><button class="btn alt" data-act="reload-geo">Reload hole layout</button>'+(S.geoRaw&&S.geoRaw.length?'<button class="btn alt" data-act="copy-geo">Copy course data for Claude</button>':'')+'</div>'+(S.dump?'<p style="margin-top:8px"><b>Copying was blocked.</b> Select all of this text, copy it, and paste it into the chat.</p><textarea id="dump" readonly rows="5" style="width:100%;font-size:12px">'+esc(S.dump)+'</textarea>':'')+'<p style="margin-top:8px">Your position stays on this phone. Version '+VERSION+'.</p></div>';
   $('#v-watch').innerHTML=h;
 }
 function closeCard(){if(!S.sel)return;S.sel=null;S.fixOpen=false;$('#card').hidden=true;drawGroups()}
@@ -599,7 +621,8 @@ document.addEventListener('click',e=>{
   else if(a==='layers'){if(!map)return;map.removeLayer(tiles[S.base]);S.base=S.base==='sat'?'osm':'sat';tiles[S.base].addTo(map);LS.set('ig_base',S.base);drawHoles()}
   else if(a==='pace-auto'){S.paceUser=null;LS.set('ig_pace',null);S.anchors={};LS.set('ig_anchors',{});buildGroups();if(S.feed.live)reconcile(S.feed.t);drawGroups();render()}
   else if(a==='reload-geo')loadGeo(true);
-  else if(a==='mapmsg'){if(S.geoState==='fail')loadGeo(true);else if(S.gps==='denied')show('watch')}
+  else if(a==='mapmsg'){if(S.geoState==='fail'&&S.geoRaw&&S.geoRaw.length)copyDump();else if(S.geoState==='fail')loadGeo(true);else if(S.gps==='denied')show('watch')}
+  else if(a==='copy-geo')copyDump();
 });
 document.addEventListener('input',e=>{if(e.target.id==='pace'){S.paceUser=clamp(parseFloat(e.target.value)||1,.75,1.5);drawGroups()}});
 document.addEventListener('change',e=>{if(e.target.id==='pace'){LS.set('ig_pace',S.paceUser);render()}});
