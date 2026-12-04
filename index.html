@@ -171,7 +171,15 @@ details.box[open] summary{margin-bottom:8px}
 .kp{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:6px;padding:8px 0;border-top:1px solid var(--line)}
 .kp b{display:block}
 .kp span{display:block;font-size:13.5px;color:var(--mute)}
-textarea{display:block;width:100%;font:13px/1.3 var(--fb);border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink)}
+textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink)}
+.gm{margin:8px 0 0;padding:0;list-style:none}
+.gm li{display:grid;grid-template-columns:24px minmax(0,1fr) 40px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.gm li>b{font:700 20px/1 var(--fd)}
+.gm span b{display:block}
+.gm span i{display:block;font-style:normal;font-size:13.5px;color:var(--mute)}
+.gm .x{margin:0}
+.gf{display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:10px}
+.gf input,.gf select{min-width:0;width:100%;min-height:44px;padding:0 10px;font:16px/1.2 var(--fb);border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -188,6 +196,7 @@ textarea{display:block;width:100%;font:13px/1.3 var(--fb);border:1px solid var(-
       <button class="fab" id="fab-loc" data-act="locate" aria-label="Find me on the map"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
       <button class="fab" data-act="fit" aria-label="Show the whole course"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V3l11 4.5L7 12"/><path d="M3.5 21h8"/></svg></button>
       <button class="fab" data-act="layers" aria-label="Switch between satellite and map"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2.5 8.5 12 14l9.5-5.5L12 3Z"/><path d="m2.5 13.5 9.5 5.5 9.5-5.5"/></svg></button>
+      <button class="fab" data-act="pick" aria-label="Set my spot by hand"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.3"/></svg></button>
     </div>
     <div id="card" hidden></div>
     <button id="here" data-act="here"></button>
@@ -209,7 +218,7 @@ textarea{display:block;width:100%;font:13px/1.3 var(--fb);border:1px solid var(-
 <script>
 (()=>{
 'use strict';
-const VERSION='1.3';
+const VERSION='1.4';
 const EVENT='401921633';
 const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
              'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
@@ -314,11 +323,11 @@ const MAN=LS.get('ig_manual',null);
 const S={players:new Map(),groups:[],groupOf:new Map(),board:[],sig:'',view:'map',filter:'all',sel:null,fixOpen:false,
   feed:{t:0,ok:false,live:false,err:'',n:0,pump:MAN?MAN.t:0,pumpSrc:MAN?MAN.src:'',stale:false},manualT:MAN?MAN.t:0,geo:null,holeBy:{},geoState:'idle',
   me:null,gps:'off',gpsMsg:'',watch:null,watchT:0,fixT:0,followMe:false,wantCenter:false,pickMe:false,compass:false,hereHole:0,
-  pasteOpen:false,pasteMsg:'',wx:null,
+  pasteOpen:false,pasteMsg:'',wx:null,game:LS.get('ig_game',[]),gameMsg:'',howOpen:false,
   follow:new Set(LS.get('ig_follow',[])),paceUser:LS.get('ig_pace',null),paceAuto:null,anchors:LS.get('ig_anchors',{}),base:LS.get('ig_base','sat'),lastErr:''};
 const HOMEK=new Set(HOME.map(key));
 const isHome=p=>p.ctry?p.ctry==='South Africa':HOMEK.has(p.k);
-const pace=()=>S.paceUser||S.paceAuto||1;
+const pace=()=>S.paceUser||S.paceAuto||.95;       // on the ground the field ran a little ahead of the textbook pace
 const round=()=>clamp(Math.floor((Date.now()-DAY1)/864e5)+1,1,4);
 const newPlayer=name=>({k:key(name),name,sur:surname(name),ctry:'',prev:null,tot:null,today:null,thru:0,liveThru:null,tee:0,start:0,posN:0,startN:0,pos:''});
 
@@ -553,9 +562,12 @@ const GEO={enableHighAccuracy:true,maximumAge:0,timeout:20000};
 let hereT=0;
 function setMe(m){S.me=m;drawMe();paintFab();const n=Date.now();if(n-hereT>900){hereT=n;paintHere()}softRender();if(S.sel&&!S.fixOpen)renderCard()}
 function onFix(p){
-  const c=p.coords;S.fixT=Date.now();S.gps='on';LS.set('ig_gps',1);
-  if(S.me&&S.me.manual){paintMsg();return}               // a hand-set spot holds until the crosshair button is tapped
-  const m={lat:c.latitude,lon:c.longitude,acc:c.accuracy||0,hd:S.me?S.me.hd:null,manual:false,t:S.fixT};
+  const c=p.coords,prev=S.me;S.fixT=Date.now();S.gps='on';LS.set('ig_gps',1);
+  if(prev&&prev.manual){paintMsg();return}               // a hand-set spot holds until the crosshair button is tapped
+  if(prev&&S.fixT-prev.t<30000&&c.accuracy>Math.max(30,prev.acc*2.5)&&dist([prev.lat,prev.lon],[c.latitude,c.longitude])<=c.accuracy){   // a rough fix that agrees with a recent sharp one: keep the sharp one
+    if(S.wantCenter&&map){S.wantCenter=false;S.followMe=true;map.setView([prev.lat,prev.lon],Math.max(map.getZoom(),17));paintFab()}
+    drawMe();paintMsg();return}
+  const m={lat:c.latitude,lon:c.longitude,acc:c.accuracy||0,hd:prev?prev.hd:null,manual:false,t:S.fixT};
   if(!S.compass&&c.heading!=null&&!isNaN(c.heading)&&c.speed>.7)m.hd=c.heading;
   if(S.wantCenter&&map){S.wantCenter=false;S.followMe=true;map.setView([m.lat,m.lon],Math.max(map.getZoom(),17))}
   setMe(m);paintMsg();
@@ -609,7 +621,7 @@ function paintHere(){                                      // the strip at the f
       s=(on.length?esc(names(on[0][0]))+' on the '+on[0][1].part:'No group on this hole')+(nx?' · next on the tee '+hhmm(nx.tA):on.length?'':' · '+elsewhere(me,now))}
     else if(w.type==='near'){b='Nearest: '+spotName(w);s=metres(w.d)+' to the '+WORD[compass(bearing(me,w.ll))]+', about '+mins(walkMin(me,w.ll))+' on foot'}
     else{b='You are '+metres(w.d)+' from the course';s='The map and plans still work from here.'}
-    if(S.me.manual)s+=' · spot set by hand';else if(fixOld())s+=' · <i>position '+Math.round((now-S.fixT)/1000)+' s old</i>'}
+    if(S.me.manual)s+=' · spot set by hand';else if(fixOld())s+=' · <i>position '+Math.round((now-S.fixT)/1000)+' s old</i>';else if(S.me.acc>40)s+=' · <i>GPS rough, within '+Math.round(S.me.acc/10)*10+' m</i>'}
   el.innerHTML='<b>'+b+'</b><span>'+s+'</span>';
 }
 
@@ -653,6 +665,7 @@ function scoreNote(){
   if(S.feed.t&&!S.feed.ok)return '<b>The score feed did not answer</b> ('+esc(S.feed.err)+'). Totals are the last ones read.';
   return 'Totals are from the start of the round.';
 }
+function gameRows(){const v=p=>p?(p.today==null?50:p.today)*100+(p.tot==null?99:p.tot):1e4;return S.game.map(e=>({e,p:S.players.get(e.k)})).sort((a,b)=>v(a.p)-v(b.p))}
 function story(){                                          // the leaderboard in a few plain sentences
   const b=S.board.filter(p=>p.tot!=null);if(!b.length)return '';
   const list=a=>a.length<3?a.map(p=>esc(p.name)).join(' and '):a.slice(0,-1).map(p=>esc(p.name)).join(', ')+' and '+esc(a[a.length-1].name),shots=n=>n===1?'one shot':n+' shots';
@@ -667,6 +680,7 @@ function story(){                                          // the leaderboard in
   s+='</p>';
   const home=b.filter(isHome);if(home.length)s+='<p>Leading South African: <b>'+esc(home[0].name)+'</b>, '+home[0].pos+' at '+fmtPar(home[0].tot)+'.</p>';
   const mine=b.filter(p=>S.follow.has(p.k));if(mine.length)s+='<p>Your players: '+mine.slice(0,6).map(p=>esc(p.sur)+' '+p.pos+' ('+fmtPar(p.tot)+')').join(', ')+'.</p>';
+  const gr=gameRows();if(gr.length&&gr[0].p){const p=gr[0].p;s+='<p>Your contest: <b>'+esc(gr[0].e.n)+'</b> is ahead with '+esc(p.sur)+', '+(p.today!=null?fmtPar(p.today)+' today':fmtPar(p.tot)+' for the week')+'.</p>'}
   return s;
 }
 function holeCell(p,now){if(p.liveThru!=null&&p.liveThru>=18)return 'F';const g=S.groupOf.get(p.k);if(!g)return '–';const pr=locate(g,now);return pr.state==='pre'?hhmm(g.time):pr.state==='done'?'F':(S.feed.live?'':'~')+pr.h}
@@ -679,7 +693,7 @@ function renderBoard(force){
   h+='<div class="note">'+scoreNote()+'</div><div class="btns" style="margin:0 14px 6px"><button class="btn" data-act="paste-open">Update scores</button><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a></div>';
   if(S.pasteMsg)h+='<div class="note"><b>'+esc(S.pasteMsg)+'</b></div>';
   if(S.pasteOpen)h+='<div class="box" style="margin-bottom:8px"><p><b>Copy live scores across from the official leaderboard</b></p><p>1. Open the <a href="'+OFFICIAL+'" target="_blank" rel="noopener">official leaderboard</a> and let it load.<br>2. Press and hold a player\'s name, tap Select All, then Copy.<br>3. Come back here and tap Paste scores.</p><div class="btns"><button class="btn" data-act="paste-go">Paste scores</button><button class="btn alt" data-act="paste-open">Close</button></div><p style="margin-top:10px">If Paste does nothing, paste into this box yourself and tap Load.</p><textarea id="pastebox" rows="3" aria-label="Leaderboard text"></textarea><div class="btns"><button class="btn alt" data-act="paste-load">Load</button></div></div>';
-  h+='<details class="box"><summary>How to read this</summary><p><b>Pos</b> is the place; T means tied. <b>Tot</b> is the score for the week against par: −6 is six shots better than par, E is level, + is over. Lowest wins, and red is under par.</p><p><b>Rd</b> is today\'s round alone. <b>Hole</b> is the hole they are playing; ~ marks an estimate, F means finished, a time is their tee time.</p><p>▲ and ▼ count places gained or lost today. Tap ★ to follow a player: they stay named on the map and the Watch tab plans around them. Tap a row to find that group on the map.</p></details>';
+  h+='<details class="box" id="how"'+(S.howOpen?' open':'')+'><summary>How to read this</summary><p><b>Pos</b> is the place; T means tied. <b>Tot</b> is the score for the week against par: −6 is six shots better than par, E is level, + is over. Lowest wins, and red is under par.</p><p><b>Rd</b> is today\'s round alone. <b>Hole</b> is the hole they are playing; ~ marks an estimate, F means finished, a time is their tee time.</p><p>▲ and ▼ count places gained or lost today. Tap ★ to follow a player: they stay named on the map and the Watch tab plans around them. Tap a row to find that group on the map.</p></details>';
   h+='<div class="chips">'+chip('all','All '+S.board.length)+chip('fol','Following '+S.follow.size)+chip('rsa','South Africans')+'</div>';
   h+='<div class="thead"><span>Pos</span><span></span><span>Player</span><span>Tot</span><span>Rd</span><span>Hole</span><span></span></div>';
   if(!rows.length)h+='<div class="note">'+(f==='fol'?'Tap a star to follow a player.':'No players to show.')+'</div>';
@@ -712,7 +726,10 @@ function renderWatch(){
     h+='<div class="h">Your next move</div><div class="plan" data-act="hole" data-n="'+sp.h+'"><h3>Stay put: '+spotName(sp)+(w.type==='near'||w.type==='hole'?', '+mins(walkMin(me,sp.ll))+' away':'')+'</h3>'+(ar.length?'<ol>'+ar.map(a=>'<li><b>'+(a.here?'Now':hhmm(a.tA))+'</b><span>'+esc(names(a.g))+star(a.g)+'</span></li>').join('')+'</ol>':'<p>No more groups come through here today; '+elsewhere(me,now)+'.</p>')+'</div>';
     const lg=leaders();
     if(lg){const pr=locate(lg,now),ch=chase(lg,me,now);
-      h+='<div class="plan" data-act="group" data-id="'+lg.id+'"><h3>Catch the leaders</h3><p>'+esc(names(lg))+(pr.state==='on'?' are on hole '+pr.h+(S.feed.live?'':' (estimate)')+'.':pr.state==='pre'?' tee off at '+hhmm(lg.time)+'.':' have finished.')+'</p>'+(ch.length?'<ol>'+ch.map((c,i)=>'<li><b>'+hhmm(c.tA)+'</b><span>'+c.h+' green <i>'+mins(c.walk)+(i?' on from the last':' walk from you')+'</i></span></li>').join('')+'</ol>':pr.state==='done'?'':'<p>They are out of reach on foot for now.</p>')+'</div>'}
+      h+='<div class="plan" data-act="group" data-id="'+lg.id+'"><h3>Catch the leaders</h3><p>'+esc(names(lg))+(pr.state==='on'?' are on hole '+pr.h+(S.feed.live?'':' (estimate)')+'.':pr.state==='pre'?' tee off at '+hhmm(lg.time)+'.':' have finished.')+'</p>'+(ch.length?'<ol>'+ch.map((c,i)=>'<li><b>'+hhmm(c.tA)+'</b><span>'+c.h+' green <i>'+mins(c.walk)+(i?' on from the last':' walk from you')+'</i></span></li>').join('')+'</ol>':pr.state==='done'?'':'<p>They are out of reach on foot for now.</p>')+'</div>';
+      const fh=lg.seq[17],FH=S.holeBy[fh];
+      if(FH&&pr.state!=='done'){const tm=spotTimes(lg,fh,'green'),w=walkMin(me,FH.green),lv=tm[0]-(w+5)*6e4,bf=arrivals(fh,'green',now).filter(a=>a.tA<tm[0]).length;
+        h+='<div class="plan" data-act="hole" data-n="'+fh+'"><h3>See the finish</h3><p>The leaders reach the '+fh+' green about <b>'+hhmm(tm[0])+'</b>. It is '+mins(w)+' from you; '+(lv>now?'leave by '+hhmm(lv):'go now')+' for a place at the ropes.'+(bf?' '+bf+' group'+(bf>1?'s finish':' finishes')+' there before them.':'')+'</p></div>'}}
     const mine=S.groups.filter(g=>g!==lg&&starred(g).length).slice(0,3);
     for(const g of mine){const pr=locate(g,now),ch=chase(g,me,now);h+='<div class="plan" data-act="group" data-id="'+g.id+'"><h3>★ '+esc(starred(g).map(p=>p.sur).join(', '))+'</h3><p>'+(pr.state==='on'?'On hole '+pr.h+'.':pr.state==='pre'?'Tees off at '+hhmm(g.time)+'.':'Finished for the day.')+(ch.length?' Be at the '+ch[0].h+' green by '+hhmm(ch[0].tA)+'; it is '+mins(ch[0].walk)+' on foot.'+(ch[1]?' Then the '+ch[1].h+' green at '+hhmm(ch[1].tA)+'.':''):'')+'</p></div>'}
     if(!S.follow.size)h+='<div class="note">Star a player on the Leaders tab and their next stop appears here.</div>';
@@ -728,11 +745,16 @@ function renderWatch(){
   h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> worked out from OpenStreetMap\'s tees, fairways and greens. Dashed flags (1, 2, 7, 10, 18) are greens it does not have, placed from the fairway outline.</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<p>Your position stays on this phone. Version '+VERSION+'.</p></div>';
   $('#v-watch').innerHTML=h;
 }
-function renderGuide(){
+function renderGuide(force){
+  const ae=document.activeElement;if(!force&&ae&&/^(gname|gpick)$/.test(ae.id))return;   // someone is typing in the contest form
   const now=Date.now();
   let h='<div class="g"><div class="h">New to golf?</div><div class="box"><h3>Golf in a minute</h3><p>Every hole has a <b>par</b>: the shots a top player should need, three, four or five. The 18 holes here add up to 72.</p><p>Scores are counted against par. <b>−6</b> means six shots better than par for the week, <b>E</b> is level, <b>+2</b> is two over. Lowest wins.</p><p>One under par on a hole is a <b>birdie</b>, two under an <b>eagle</b>. One over is a <b>bogey</b>, two over a double bogey.</p><p>The tournament is four rounds, Thursday to Sunday, with 66 players and nobody sent home early. The four-day total decides it; a tie goes to a play-off.</p><p>Players go round in small groups. In the first two rounds half the field starts on the 1st hole and half on the 10th. From round two, tee times run in score order, so the leaders go out last and finish last.</p></div>';
   h+='<div class="box"><h3>On the course</h3><p><b>Still and quiet</b> when a player stands over the ball. Marshals raise a paddle; cheer once the ball has landed.</p><p><b>Phone on silent</b>, and no photos while someone is swinging.</p><p><b>Stay outside the ropes</b> and cross a fairway only at a crossing when a marshal waves you over.</p><p><b>A ball near your feet</b> stays exactly where it is. A shout of "Fore!" means one is coming: cover your head.</p><p><b>Sun and storms.</b> Hat, sunscreen, water. A siren means play has stopped for lightning: leave the open course and follow the marshals.</p></div>';
   h+='<div class="box"><h3>Three ways to watch</h3><p><b>Camp.</b> Pick a place where several holes meet and let the field come to you. Behind a green you see approach shots land and every putt; a par three shows you a whole hole from one spot.</p><p><b>Follow.</b> Walk with one group. Stay a shot ahead: when they hit, walk on to where the ball will land.</p><p><b>Sweep.</b> Walk the holes backwards, green to tee. Every group in the field comes past you.</p><div class="btns"><button class="btn" data-act="tab" data-v="watch">Plan it for where I am</button></div></div>';
+  h+='<div class="box"><h3>Make it a contest</h3><p>Everyone picks a player. The best round today wins; if two are level, the better total for the week.</p>';
+  const gr=gameRows();
+  if(gr.length){h+='<ol class="gm">';gr.forEach((r,i)=>{const q=r.p;h+='<li><b>'+(i+1)+'</b><span><b>'+esc(r.e.n)+'</b><i>'+(q?esc(q.name)+' · today '+(q.today==null?'–':fmtPar(q.today))+' · total '+fmtPar(q.tot):'not in the field')+'</i></span><button class="x" data-act="game-del" data-i="'+S.game.indexOf(r.e)+'" aria-label="Remove '+esc(r.e.n)+'">×</button></li>'});h+='</ol>'}
+  h+='<div class="gf"><input id="gname" maxlength="20" placeholder="Name" autocomplete="off" aria-label="Name"><select id="gpick" aria-label="Player"><option value="">Pick a player</option>'+[...S.players.values()].sort((a,b)=>a.sur.localeCompare(b.sur)).map(q=>'<option value="'+q.k+'">'+esc(q.sur+', '+q.name.split(' ')[0])+' ('+fmtPar(q.tot)+')</option>').join('')+'</select></div>'+(S.gameMsg?'<p style="margin-top:8px"><b>'+esc(S.gameMsg)+'</b></p>':'')+'<div class="btns"><button class="btn" data-act="game-add">Add</button>'+(S.game.length?'<button class="btn alt" data-act="game-share">Share the contest</button>':'')+'</div><p style="margin-top:8px">Picked players get a star, so they stay named on the map. Names stay on this phone unless you share the contest link.</p></div>';
   h+='<div class="box"><h3>Players to know</h3><div class="btns" style="margin:0 0 6px"><button class="btn alt" data-act="follow-home">Follow all the South Africans</button></div>';
   for(const k of KNOWN){const p=S.players.get(key(k[0]));if(!p)continue;const g=S.groupOf.get(p.k),pr=g?locate(g,now):null,fol=S.follow.has(p.k);
     h+='<div class="kp"><div data-act="group" data-id="'+(g?g.id:'')+'"><b>'+esc(p.name)+' <span style="display:inline;color:var(--mute);font-weight:400">'+esc(p.pos)+', '+fmtPar(p.tot)+(pr&&pr.state==='on'?', hole '+pr.h:pr&&pr.state==='done'?', finished':'')+'</span></b><span>'+esc(k[1])+'</span></div><button class="st'+(fol?' on':'')+'" data-act="star" data-k="'+p.k+'" aria-pressed="'+fol+'" aria-label="Follow '+esc(p.name)+'">★</button></div>'}
@@ -765,7 +787,7 @@ function renderCard(){
 function openGroup(id,jump){if(!id)return;S.sel={t:'g',id};S.fixOpen=false;if(jump)show('map');const g=S.groups.find(x=>x.id===id);if(g&&jump){const pr=locate(g,Date.now());if(pr.state==='on')focus(groupLL(g,pr),16.5)}renderCard();drawGroups()}
 function openHole(n,jump){S.sel={t:'h',n};S.fixOpen=false;if(jump){show('map');const H=S.holeBy[n];if(H)focus(H.green,16.5)}renderCard();drawGroups()}
 function show(v){if(v!==S.view){S.pasteOpen=false;S.pasteMsg=''}S.view=v;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v?'page':'false'));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),60);render(true)}
-function render(force){try{paintHeader();paintMsg();paintHere();if(S.view==='board')renderBoard(force);else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles();else if(S.view==='guide')renderGuide()}catch(e){S.lastErr=String(e&&e.message||e)}}
+function render(force){try{paintHeader();paintMsg();paintHere();if(S.view==='board')renderBoard(force);else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles();else if(S.view==='guide')renderGuide(force)}catch(e){S.lastErr=String(e&&e.message||e)}}
 let softT=0;function softRender(){const n=Date.now();if(n-softT<4000||S.view!=='watch')return;softT=n;if(document.activeElement&&document.activeElement.id==='pace')return;render()}
 function doImport(text){const r=importScores(text||'');S.pasteMsg=r.msg;if(r.ok)S.pasteOpen=false;drawGroups();paintHeader();paintHere();renderBoard(true)}
 
@@ -784,7 +806,7 @@ document.addEventListener('click',e=>{
   else if(a==='fix'){S.fixOpen=!S.fixOpen;renderCard()}
   else if(a==='fixhole'){const g=S.groups.find(x=>S.sel&&x.id===S.sel.id);if(g){setGroupHole(g,+el.dataset.n);S.fixOpen=false;drawGroups();renderCard();render()}}
   else if(a==='locate'){if(S.view!=='map')show('map');askCompass();startGps(true)}
-  else if(a==='pick'){S.pickMe=true;show('map');paintMsg()}
+  else if(a==='pick'){S.pickMe=S.view==='map'?!S.pickMe:true;show('map');paintMsg()}
   else if(a==='fit'){S.followMe=false;paintFab();fitCourse()}
   else if(a==='layers'){if(!map)return;map.removeLayer(tiles[S.base]);S.base=S.base==='sat'?'osm':'sat';tiles[S.base].addTo(map);LS.set('ig_base',S.base);drawHoles()}
   else if(a==='pace-auto'){S.paceUser=null;LS.set('ig_pace',null);S.anchors={};LS.set('ig_anchors',{});buildGroups();if(S.feed.live)reconcile(S.feed.t);else if(S.manualT)reconcile(S.manualT);drawGroups();render()}
@@ -792,12 +814,20 @@ document.addEventListener('click',e=>{
   else if(a==='paste-open'){S.pasteOpen=!S.pasteOpen;S.pasteMsg='';renderBoard(true)}
   else if(a==='paste-go'){try{navigator.clipboard.readText().then(doImport,()=>{S.pasteMsg='Safari would not hand over the clipboard. Paste into the box and tap Load.';renderBoard(true)})}catch(x){S.pasteMsg='Paste into the box and tap Load.';renderBoard(true)}}
   else if(a==='paste-load'){const t=$('#pastebox');doImport(t?t.value:'')}
-  else if(a==='share'){const url=location.href.split('#')[0],done=m=>{S.shareMsg=m;if(S.view==='guide')renderGuide()};
+  else if(a==='game-add'){const n=($('#gname').value||'').replace(/[~|<>&]/g,'').trim().slice(0,20),k=$('#gpick').value;
+    if(!n||!k)S.gameMsg='Type a name and pick a player.';else{S.game=S.game.concat({n,k}).slice(-12);LS.set('ig_game',S.game);S.follow.add(k);LS.set('ig_follow',[...S.follow]);S.gameMsg='';drawGroups()}
+    renderGuide(true)}
+  else if(a==='game-del'){S.game.splice(+el.dataset.i,1);LS.set('ig_game',S.game);renderGuide(true)}
+  else if(a==='game-share'){const url=location.href.split('#')[0]+'#g='+encodeURIComponent(S.game.map(e=>e.n+'~'+e.k).join('|'));
+    if(navigator.share)navigator.share({title:'Pick-a-player contest',text:'Our contest at the Nedbank Golf Challenge',url}).catch(()=>{});
+    else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>{S.gameMsg='Contest link copied.';renderGuide(true)},()=>{})}
+  else if(a==='share'){const url=location.href.split('#')[0],done=m=>{S.shareMsg=m;if(S.view==='guide')renderGuide(true)};
     if(navigator.share)navigator.share({title:'In Situ Golf Tracker',text:'Live map for the Nedbank Golf Challenge',url}).catch(()=>{});
     else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>done('Link copied.'),()=>done(url));else done(url)}
 });
 document.addEventListener('input',e=>{if(e.target.id==='pace'){S.paceUser=clamp(parseFloat(e.target.value)||1,.75,1.5);drawGroups()}});
 document.addEventListener('change',e=>{if(e.target.id==='pace'){LS.set('ig_pace',S.paceUser);render()}});
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='how')S.howOpen=e.target.open},true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(S.watch!=null)openWatch();if(Date.now()-S.feed.t>3e4)pollFeed();drawGroups();render()}});
 window.addEventListener('pageshow',()=>{if(S.watch!=null)openWatch()});
 window.addEventListener('error',e=>{S.lastErr=(e.message||'error')+(e.lineno?' @'+e.lineno:'')});
@@ -805,12 +835,19 @@ window.addEventListener('unhandledrejection',e=>{S.lastErr=String(e.reason&&e.re
 
 /* ---------- start ---------- */
 loadBase();buildGroups();if(S.manualT)reconcile(S.manualT);rank();
+function readGame(){                                      // a shared contest link: #g=Name~player|Name~player
+  const m=location.hash.match(/[#&]g=([^&]+)/);if(!m)return false;let ok=false;
+  try{const a=decodeURIComponent(m[1]).split('|').map(x=>x.split('~')).filter(x=>x.length===2&&x[0]&&S.players.has(x[1])).slice(0,12).map(x=>({n:x[0].replace(/[<>&]/g,'').slice(0,20),k:x[1]}));
+    if(a.length){S.game=a;LS.set('ig_game',a);a.forEach(e=>S.follow.add(e.k));LS.set('ig_follow',[...S.follow]);ok=true}}catch(e){}
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}return ok}
+const startView=readGame()?'guide':'';
+window.addEventListener('hashchange',()=>{if(readGame()){drawGroups();show('guide')}});
 try{initMap()}catch(e){S.lastErr=String(e.message||e);S.geoState='nomap'}
 render();drawGroups();
-loadGeo();pollFeed();pollWx();
+loadGeo();pollFeed();pollWx();if(startView)show(startView);
 if(LS.get('ig_gps',0)===1)startGps(false);
 setInterval(()=>{drawGroups();paintHeader();paintHere();if(S.sel&&!S.fixOpen)renderCard()},15000);
-setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&/^(pace|pastebox)$/.test(document.activeElement.id)))render()},30000);
+setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&/^(pace|pastebox|gname|gpick)$/.test(document.activeElement.id)))render()},30000);
 setInterval(()=>{if(!document.hidden)pollFeed()},60000);
 setInterval(()=>{if(!document.hidden)pollWx()},15*6e4);
 setInterval(()=>{if(S.watch==null||document.hidden)return;if(Date.now()-Math.max(S.fixT,S.watchT)>12000)openWatch();drawMe()},5000);   // fixes dried up: reopen the watch
