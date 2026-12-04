@@ -247,7 +247,7 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
 <script>
 (()=>{
 'use strict';
-const VERSION='1.5';
+const VERSION='1.5.1';
 const EVENT='401921633';
 const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
              'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
@@ -512,8 +512,9 @@ function wxOut(now){                                       // what the forecast 
   const hrs=w.hrs.filter(h=>h.t>now-36e5&&h.t<=now+6*36e5),cur=hrs.filter(h=>h.t<=now).pop()||hrs[0],th=hrs.find(h=>h.code>=95),uv=cur&&cur.uv!=null?cur.uv:null;
   const wet=hrs.filter(h=>h.t<=now+3*36e5&&h.pp!=null).sort((a,b)=>b.pp-a.pp)[0],unstable=hrs.some(h=>h.cape!=null&&h.cape>=1200&&h.pp!=null&&h.pp>=35);
   if((w.code>=95&&now-w.t<45*6e4)||(th&&th.t<=now))return {lvl:'storm',chip:'storms forecast now',head:'Thunderstorms are in the forecast for this hour.',uv};
+  if(!hrs.length)return {lvl:'',chip:wxWord(w.code).toLowerCase()||'no outlook yet',head:'The hour-by-hour forecast did not load, so there is no storm outlook yet.',uv};   // never an all-clear without the hours behind it
   if(th){const m=Math.round((th.t-now)/6e4);return {lvl:m<=90?'storm':'warn',chip:'storms from '+hhmm(th.t),head:'Thunderstorms are forecast from about '+hhmm(th.t)+', '+(m>=60?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):m+' min')+' from now.',uv}}
-  if(unstable)return {lvl:'warn',chip:'storms possible',head:'No storm is forecast outright, but the air is unstable and showers are likely, so one could build.',uv};
+  if(unstable)return {lvl:'warn',chip:'storms possible',head:'Storms are possible this afternoon: the air is unstable and showers are likely.',uv};
   if(wet&&wet.pp>=50)return {lvl:'',chip:'rain '+wet.pp+'% at '+hhmm(wet.t),head:'Rain is '+wet.pp+'% likely around '+hhmm(wet.t)+'. No thunderstorms in the forecast for the next six hours.',uv};
   return {lvl:'',chip:'no storms forecast',head:'No thunderstorms in the forecast for the next six hours.',uv}}
 function paintWx(){const el=$('#wxchip');if(!el)return;const o=wxOut(Date.now());if(!o){el.textContent='';return}el.className=o.lvl;el.textContent=Math.round(S.wx.temp)+'° · '+o.chip}
@@ -856,7 +857,7 @@ function renderGuide(force){
   h+='<div class="box"><h3>Players to know</h3><div class="btns" style="margin:0 0 6px"><button class="btn alt" data-act="follow-home">Follow all the South Africans</button></div>';
   for(const k of KNOWN){const p=S.players.get(key(k[0]));if(!p)continue;const g=S.groupOf.get(p.k),pr=g?locate(g,now):null,fol=S.follow.has(p.k);
     h+='<div class="kp"><div data-act="group" data-id="'+(g?g.id:'')+'"><b>'+esc(p.name)+' <span style="display:inline;color:var(--mute);font-weight:400">'+esc(p.pos)+', '+fmtPar(p.tot)+(pr&&pr.state==='on'?', hole '+pr.h:pr&&pr.state==='done'?', finished':'')+'</span></b><span>'+esc(k[1])+'</span></div><button class="st'+(fol?' on':'')+'" data-act="star" data-k="'+p.k+'" aria-pressed="'+fol+'" aria-label="Follow '+esc(p.name)+'">★</button></div>'}
-  h+='</div><div class="box"><h3>Words you will hear</h3><dl><dt>Tee</dt><dd>where each hole starts.</dd><dt>Fairway</dt><dd>the short grass you aim for; the <b>rough</b> either side is longer and harder to hit from.</dd><dt>Green</dt><dd>the smooth surface around the hole, for putting. The <b>pin</b> is the flagstick.</dd><dt>Bunker</dt><dd>a sand pit.</dd><dt>Drive</dt><dd>the first, longest shot on a par four or five.</dd><dt>Approach</dt><dd>the shot played to the green.</dd><dt>Lay up</dt><dd>to hit short on purpose, usually to stay out of water.</dd><dt>Going for it in two</dt><dd>trying to reach a par-five green in two shots, not three.</dd><dt>Up and down</dt><dd>missing the green, then getting the ball in with one chip and one putt.</dd><dt>Dogleg</dt><dd>a hole that bends.</dd><dt>Thru</dt><dd>holes finished so far today.</dd><dt>Caddie</dt><dd>carries the bag and helps choose the shot.</dd><dt>Standard bearer</dt><dd>the volunteer with each group whose board shows every player\'s score for the week.</dd></dl></div>';
+  h+='</div><div class="box"><h3>Words you will hear</h3><dl><dt>Tee</dt><dd>where each hole starts.</dd><dt>Fairway</dt><dd>the short grass you aim for; the <b>rough</b> either side is longer and harder to hit from.</dd><dt>Green</dt><dd>the smooth surface around the hole, for putting. The <b>pin</b> is the flagstick.</dd><dt>Bunker</dt><dd>a sand pit.</dd><dt>Drive</dt><dd>the first, longest shot on a par four or five.</dd><dt>Approach</dt><dd>the shot played to the green.</dd><dt>Lay up</dt><dd>to hit short on purpose, usually to stay out of water.</dd><dt>Going for it in two</dt><dd>trying to reach a par-five green in two shots when the usual way takes three.</dd><dt>Up and down</dt><dd>missing the green, then getting the ball in with one chip and one putt.</dd><dt>Dogleg</dt><dd>a hole that bends.</dd><dt>Thru</dt><dd>holes finished so far today.</dd><dt>Caddie</dt><dd>carries the bag and helps choose the shot.</dd><dt>Standard bearer</dt><dd>the volunteer with each group whose board shows every player\'s score for the week.</dd></dl></div>';
   h+='<div class="box"><h3>Bring your friends in</h3><p>This page is a plain web link, so anyone with you can open it on their own phone.</p><div class="btns"><button class="btn" data-act="share">Share the link</button></div>'+(S.shareMsg?'<p style="margin-top:8px"><b>'+esc(S.shareMsg)+'</b></p>':'')+'</div></div>';
   $('#v-guide').innerHTML=h;
 }
