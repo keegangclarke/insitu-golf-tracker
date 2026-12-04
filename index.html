@@ -2,14 +2,622 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="In Situ Golf">
+<meta name="theme-color" content="#0b4a2e">
 <title>In Situ Golf Tracker</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'">
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b4a2e;color:#fff;font:17px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;text-align:center;padding:24px}
+:root{
+  /* Scoreboard-white panels, fairway-green chrome, red figures under par. One-screen app: header, view, tab bar. */
+  --bg:#eef0ea;--panel:#ffffff;--ink:#122018;--mute:#5d6b63;--line:#d9ded4;--chip:#e6eae0;
+  --chrome:#0b4a2e;--acc:#12804d;--red:#c2132b;--blue:#1668e3;--gold:#e79a00;
+  --fd:"Barlow Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif;
+  --fb:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#0c120f;--panel:#151e19;--ink:#e9f0ea;--mute:#96a59c;--line:#27342d;--chip:#1e2a24;--chrome:#0a3a25;--acc:#3dbb7e;--red:#ff6577;--blue:#62a0ff;--gold:#ffb93b;color-scheme:dark}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.35 var(--fb);-webkit-text-size-adjust:100%;touch-action:manipulation;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+@supports (height:100dvh){body{height:100dvh}}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:inherit;cursor:pointer}
+a{color:var(--acc)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+
+header{flex:none;display:flex;align-items:center;gap:10px;padding:calc(6px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 6px max(12px,env(safe-area-inset-left));background:var(--chrome);color:#fff}
+.brand{flex:none;font:700 15px/1 var(--fd);letter-spacing:.14em;text-transform:uppercase;padding:5px 7px 4px;border:1.5px solid rgba(255,255,255,.75);border-radius:4px}
+.evt{flex:1;min-width:0;display:flex;flex-direction:column}
+.evt b{font:700 18px/1.05 var(--fd);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.evt span{font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#feedchip{flex:none;display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:18px;background:rgba(255,255,255,.14);font:700 14px/1 var(--fd);letter-spacing:.08em}
+#feedchip i{width:9px;height:9px;border-radius:50%;background:var(--gold)}
+#feedchip.live i{background:#4ee08f}
+#feedchip.err i{background:#ff6577}
+
+main{flex:1;min-height:0;position:relative}
+.view{position:absolute;inset:0;display:none;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:24px}
+.view.on{display:block}
+#v-map{overflow:hidden;padding:0}
+#map{position:absolute;inset:0;z-index:0;background:#c9d3c8;font-family:var(--fb)}
+#mapmsg{position:absolute;left:10px;top:10px;z-index:1000;max-width:calc(100% - 76px);padding:7px 11px;border-radius:10px;background:var(--panel);color:var(--ink);font-size:13px;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#mapmsg:empty{display:none}
+.fabs{position:absolute;right:10px;top:10px;z-index:1000;display:flex;flex-direction:column;gap:10px}
+.fab{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--panel);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.fab.on{background:var(--blue);color:#fff}
+#card{position:absolute;left:8px;right:8px;bottom:8px;z-index:1001;max-height:62%;overflow-y:auto;background:var(--panel);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.4);padding:12px 14px 14px}
+#card[hidden]{display:none}
+
+nav{flex:none;display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{min-height:52px;text-align:center;font:600 17px/1 var(--fd);letter-spacing:.06em;text-transform:uppercase;color:var(--mute);border-top:3px solid transparent}
+nav button[aria-current="page"]{color:var(--ink);border-top-color:var(--acc)}
+
+/* map markers */
+.gp{position:absolute;left:0;top:0;transform:translate(-50%,-50%);display:flex;align-items:center;gap:5px;white-space:nowrap;padding:2px 7px 1px;border-radius:12px;background:#fff;color:#122018;border:2px solid #122018;font:600 14px/17px var(--fd);box-shadow:0 1px 5px rgba(0,0,0,.5)}
+.gp b{font-weight:700}
+.gp b.red{color:#c2132b}
+.gp.ld{border-color:#c2132b}
+.gp.fo{background:#ffd866;border-color:#122018}
+.gp.sel{outline:3px solid #1668e3}
+.hn,.tn{position:absolute;left:0;top:0;transform:translate(-50%,-50%);text-align:center;font-family:var(--fd);font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.hn{width:26px;height:26px;border-radius:50%;background:#0b4a2e;color:#fff;border:2px solid #fff;font-size:15px;line-height:22px}
+.tn{width:19px;height:19px;border-radius:4px;background:#fff;color:#122018;border:1.5px solid #122018;font-size:12px;line-height:16px}
+.me{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:20px;height:20px;border-radius:50%;background:#1668e3;border:3px solid #fff;box-shadow:0 0 0 2px rgba(22,104,227,.35),0 1px 5px rgba(0,0,0,.5)}
+.me.man{background:#e79a00;box-shadow:0 0 0 2px rgba(231,154,0,.35),0 1px 5px rgba(0,0,0,.5)}
+.me i{display:none;position:absolute;left:50%;top:50%;width:0;height:0;margin:-27px 0 0 -9px;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:16px solid rgba(22,104,227,.8);transform-origin:9px 27px}
+
+/* lists */
+.h{font:700 14px/1 var(--fd);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);padding:18px 14px 7px}
+.note{padding:10px 14px;font-size:13.5px;color:var(--mute)}
+.note b{color:var(--ink)}
+.chips{display:flex;gap:8px;padding:12px 14px 4px;flex-wrap:wrap}
+.chipb{min-height:36px;padding:0 13px;border-radius:18px;background:var(--chip);font-size:14px;font-weight:600}
+.chipb[aria-pressed="true"]{background:var(--ink);color:var(--panel)}
+.thead,.row{display:grid;grid-template-columns:38px 32px minmax(0,1fr) 40px 36px 48px 40px;align-items:center}
+.thead{position:sticky;top:0;z-index:2;padding:6px 4px 6px 10px;background:var(--bg);border-bottom:1px solid var(--line);font:700 12px/1 var(--fd);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.thead span:nth-child(n+4){text-align:center}
+.row{min-height:52px;padding:0 4px 0 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.row.fol{box-shadow:inset 4px 0 0 var(--gold)}
+.pos{font:700 18px/1 var(--fd)}
+.mv{font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mute)}
+.mv.up{color:var(--acc)}
+.nm{min-width:0;display:flex;flex-direction:column}
+.nm b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm i{font-style:normal;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc,.td,.hl{text-align:center;font-variant-numeric:tabular-nums}
+.sc{font:700 20px/1 var(--fd)}
+.red{color:var(--red)}
+.td{font-size:14px;color:var(--mute)}
+.hl{font:600 16px/1 var(--fd)}
+.st{width:40px;height:44px;text-align:center;font-size:20px;color:var(--line)}
+.st.on{color:var(--gold)}
+
+.hrow{display:grid;grid-template-columns:44px 74px minmax(0,1fr) 52px;align-items:center;gap:6px;min-height:54px;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.hno{width:34px;height:34px;border-radius:50%;background:var(--chrome);color:#fff;text-align:center;font:700 19px/34px var(--fd)}
+.hmeta{display:flex;flex-direction:column;font-size:14px}
+.hmeta i{font-style:normal;font-size:12px;color:var(--mute)}
+.hgrp{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:14px}
+.hgrp em{font-style:normal;font-weight:600}
+.hgrp em i{font-style:normal;font-weight:400;color:var(--mute)}
+.hgrp u{text-decoration:none;color:var(--mute)}
+.hnext{text-align:right;font:600 16px/1.1 var(--fd);color:var(--mute)}
+.hnext small{display:block;font:400 10.5px/1.2 var(--fb);letter-spacing:.02em}
+
+.sug{display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;align-items:center;min-height:64px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.sug .w{text-align:center;font:700 26px/1 var(--fd)}
+.sug .w small{display:block;margin-top:2px;font:600 11px/1 var(--fd);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.sug b{display:block}
+.sug span{display:block;font-size:13.5px;color:var(--mute)}
+.box{margin:0 12px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;font-size:14.5px}
+.box p{margin:0 0 8px}
+.box p:last-child{margin-bottom:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--acc);color:#fff;font-weight:600;text-decoration:none}
+.btn.alt{background:var(--chip);color:var(--ink)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+input[type=range]{width:100%;accent-color:var(--acc);height:36px}
+.diag{font-size:13px;color:var(--mute);line-height:1.5}
+.diag b{color:var(--ink);font-weight:600}
+
+/* card */
+.ch{display:flex;align-items:flex-start;gap:8px;margin-bottom:6px}
+.ch h2{flex:1;margin:0;font:700 23px/1.05 var(--fd)}
+.ch h2 small{display:block;margin-top:3px;font:400 13px/1.25 var(--fb);color:var(--mute)}
+.x{flex:none;width:40px;height:40px;margin:-6px -8px 0 0;border-radius:50%;text-align:center;font-size:24px;line-height:38px;color:var(--mute)}
+.cp{display:grid;grid-template-columns:38px minmax(0,1fr) 44px 40px 40px;align-items:center;min-height:42px;border-top:1px solid var(--line)}
+.cm{margin:8px 0 0;font-size:14px}
+.cm b{font-weight:600}
+.arr{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.arr li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:5px 0;border-top:1px solid var(--line)}
+.arr li b{font:700 16px/1.25 var(--fd)}
+.fix{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px}
+.fix button{min-height:42px;border-radius:8px;background:var(--chip);text-align:center;font:700 18px/1 var(--fd)}
+.leaflet-container .leaflet-control-attribution{font-size:9.5px}
 </style>
 </head>
 <body>
-<p><b>In Situ Golf Tracker</b><br>The live map is being published. Reload in a few minutes.</p>
+<header>
+  <div class="brand">In Situ</div>
+  <div class="evt"><b>Nedbank Golf Challenge</b><span id="evsub">Gary Player CC, Sun City</span></div>
+  <button id="feedchip" data-act="tab" data-v="watch" aria-label="Data status"><i></i><span>EST</span></button>
+</header>
+<main>
+  <section class="view on" id="v-map" aria-label="Course map">
+    <div id="map"></div>
+    <button id="mapmsg" data-act="mapmsg"></button>
+    <div class="fabs">
+      <button class="fab" id="fab-loc" data-act="locate" aria-label="Find me on the map"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+      <button class="fab" data-act="fit" aria-label="Show the whole course"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V3l11 4.5L7 12"/><path d="M3.5 21h8"/></svg></button>
+      <button class="fab" data-act="layers" aria-label="Switch between satellite and map"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 2.5 8.5 12 14l9.5-5.5L12 3Z"/><path d="m2.5 13.5 9.5 5.5 9.5-5.5"/></svg></button>
+    </div>
+    <div id="card" hidden></div>
+  </section>
+  <section class="view" id="v-board" aria-label="Leaderboard"></section>
+  <section class="view" id="v-watch" aria-label="Where to watch"></section>
+  <section class="view" id="v-holes" aria-label="Holes"></section>
+</main>
+<nav>
+  <button data-act="tab" data-v="map" aria-current="page">Map</button>
+  <button data-act="tab" data-v="board">Leaders</button>
+  <button data-act="tab" data-v="watch">Watch</button>
+  <button data-act="tab" data-v="holes">Holes</button>
+</nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>window.L||document.write('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\/script>')</script>
+<script>
+(()=>{
+'use strict';
+const VERSION='1.0';
+const EVENT='401921633';
+const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
+             'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
+const OFFICIAL='https://www.europeantour.com/dpworld-tour/nedbank-golf-challenge-in-honour-of-gary-player-2027/leaderboard';
+const DAY1=Date.UTC(2026,11,2,22);              // 00:00 SAST, Thu 3 Dec 2026 (round 1)
+const BBOX='-25.375,27.07,-25.315,27.13';       // Sun City resort
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const PAR=[4,5,4,3,4,4,3,4,5,5,4,3,4,5,4,3,4,4]; // Gary Player CC, holes 1 to 18
+const DUR={3:12,4:15.5,5:19}, TURN=4;            // minutes per hole for a three-ball, plus a pause at the turn
+const GREEN_AT={3:.4,4:.68,5:.75};               // share of a hole's time gone when the group reaches the green
+const PATH={3:[[0,0],[.15,0],[.4,1],[1,1]],4:[[0,0],[.12,0],[.36,.62],[.48,.62],[.68,1],[1,1]],5:[[0,0],[.1,0],[.28,.48],[.38,.48],[.52,.8],[.62,.8],[.75,1],[1,1]]};
+// Round 2 draw (SAST) and totals to par after round 1, read from ESPN's event feed on Fri 4 Dec 2026.
+const BASE_DAY=Date.UTC(2026,11,3,22);           // 00:00 SAST, Fri 4 Dec
+const BASE=[
+['08:11',1,'Angel Hidalgo',-1,'Marco Penge',-1,'Justin Rose',-1],
+['08:22',1,'Calum Hill',-1,'Jacob Skov Olesen',-1,'Jordan Smith',-1],
+['08:33',1,'Dan Bradbury',-1,'Angel Ayora',-1,'Patrick Rodgers',-1],
+['08:44',1,'Jordan Gumberg',-1,'Scott Jamieson',-1,'Branden Grace',-1],
+['08:55',1,'Alejandro Del Rey',-1,'Kristoffer Reitan',-2,'Frederic Lacroix',-1],
+['09:06',1,'Niklas Nørgaard',-2,'Ben Griffin',-2,'Adrian Otaegui',-2],
+['09:17',1,'Yurav Premlall',-2,'David Puig',-3,'Shaun Norris',-2],
+['09:28',1,'Oliver Lindell',-3,'Joost Luiten',-3,'Manuel Elvira',-3],
+['09:39',1,'Ewen Ferguson',-3,'Wenyi Ding',-3,'Hennie Du Plessis',-3],
+['09:50',1,'Yuto Katsuragawa',-5,'Francesco Laporta',-4,'Joakim Lagergren',-3],
+['10:01',1,'Davis Bryant',-6,'Wyndham Clark',-6,'Brian Harman',-5],
+['08:11',10,'Stefano Mazzoli',-1,'Mikael Lindberg',-1,'Marcus Armitage',-1],
+['08:22',10,'John Parry',-1,'Jorge Campillo',0,'Andy Sullivan',0],
+['08:33',10,'Richard Sterne',0,'Antoine Rozner',0,'Dean Burmester',0],
+['08:44',10,'Bryson DeChambeau',0,'Grant Forrest',0,'Joe Dean',1],
+['08:55',10,'Paul Waring',1,'Bernd Wiesberger',1,'Adrien Saddier',1],
+['09:06',10,'Julien Guerrier',1,'Jayden Schaper',1,'Christiaan Bezuidenhout',1],
+['09:17',10,'Casey Jarvis',1,'Gregorio De Leo',2,'Bubba Watson',2],
+['09:28',10,'Matthew Jordan',2,'Freddy Schott',3,'Thriston Lawrence',2],
+['09:39',10,'Victor Perez',3,'Louis Oosthuizen',3,'Jeff Winther',3],
+['09:50',10,'Nathan Kimsey',4,'Aldrich Potgieter',3,'Michael Hollick',4],
+['10:01',10,'Matt Wallace',5,'Martin Couvra',4,'Nacho Elvira',4]
+];
+
+/* ---------- helpers ---------- */
+const $=(s,e)=>(e||document).querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const RAD=Math.PI/180;
+function dist(a,b){const dLat=(b[0]-a[0])*RAD,dLon=(b[1]-a[1])*RAD,s=Math.sin(dLat/2)**2+Math.cos(a[0]*RAD)*Math.cos(b[0]*RAD)*Math.sin(dLon/2)**2;return 12742000*Math.asin(Math.sqrt(s))}
+function bearing(a,b){const y=Math.sin((b[1]-a[1])*RAD)*Math.cos(b[0]*RAD),x=Math.cos(a[0]*RAD)*Math.sin(b[0]*RAD)-Math.sin(a[0]*RAD)*Math.cos(b[0]*RAD)*Math.cos((b[1]-a[1])*RAD);return (Math.atan2(y,x)/RAD+360)%360}
+const WIND=['N','NE','E','SE','S','SW','W','NW'], WORD={N:'north',NE:'north-east',E:'east',SE:'south-east',S:'south',SW:'south-west',W:'west',NW:'north-west'};
+const compass=d=>WIND[Math.round(d/45)%8];
+function lineLen(l){let t=0;for(let i=1;i<l.length;i++)t+=dist(l[i-1],l[i]);return t}
+function centroid(p){let a=0,b=0;for(const q of p){a+=q[0];b+=q[1]}return [a/p.length,b/p.length]}
+function along(line,f){const seg=[];let tot=0;for(let i=1;i<line.length;i++){const d=dist(line[i-1],line[i]);seg.push(d);tot+=d}let t=clamp(f,0,1)*tot;for(let i=0;i<seg.length;i++){if(t<=seg[i]||i===seg.length-1){const r=seg[i]?Math.min(1,t/seg[i]):0;return [line[i][0]+(line[i+1][0]-line[i][0])*r,line[i][1]+(line[i+1][1]-line[i][1])*r]}t-=seg[i]}return line[line.length-1]}
+function pathFrac(par,f){const P=PATH[par];for(let i=1;i<P.length;i++){if(f<=P[i][0]){const a=P[i-1],b=P[i];return a[1]+(b[1]-a[1])*((f-a[0])/((b[0]-a[0])||1))}}return 1}
+const walkMin=(a,b)=>dist(a,b)*1.3/78;          // 30% for paths and crossings, 78 m a minute
+const hhmm=t=>new Date(t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Johannesburg'});
+const fmtPar=v=>v==null?'–':v===0?'E':(v>0?'+':'−')+Math.abs(v);
+const cls=v=>v!=null&&v<0?'red':'';
+function parNum(v){if(v==null)return null;if(typeof v==='number')return isFinite(v)?v:null;const s=String(v).trim().replace('−','-');if(/^E/i.test(s))return 0;const m=s.match(/^[+-]?\d+/);return m?parseInt(m[0],10):null}
+const num=v=>{const n=parseInt(v,10);return isNaN(n)?null:n};
+const key=n=>String(n).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[øØ]/g,'o').replace(/[æÆ]/g,'ae').replace(/ß/g,'ss').toLowerCase().replace(/[^a-z]/g,'');
+const surname=n=>{const p=String(n).trim().split(/\s+/);return p.length>1?p.slice(1).join(' '):p[0]};
+const mins=m=>Math.max(1,Math.round(m))+' min';
+const metres=d=>d>=1000?(d/1000).toFixed(1)+' km':Math.round(d/10)*10+' m';
+function sun(t,lat,lon){const n=t/864e5+2440587.5-2451545,L=(280.46+.9856474*n)%360,g=((357.528+.9856003*n)%360)*RAD,lam=(L+1.915*Math.sin(g)+.02*Math.sin(2*g))*RAD,eps=(23.439-4e-7*n)*RAD,ra=Math.atan2(Math.cos(eps)*Math.sin(lam),Math.cos(lam)),dec=Math.asin(Math.sin(eps)*Math.sin(lam)),gmst=(18.697374558+24.06570982441908*n)%24,ha=(gmst*15+lon)*RAD-ra,el=Math.asin(Math.sin(lat*RAD)*Math.sin(dec)+Math.cos(lat*RAD)*Math.cos(dec)*Math.cos(ha)),az=Math.atan2(-Math.sin(ha),Math.tan(dec)*Math.cos(lat*RAD)-Math.sin(lat*RAD)*Math.cos(ha));return {el:el/RAD,az:(az/RAD+360)%360}}
+
+/* ---------- state ---------- */
+const S={players:new Map(),groups:[],groupOf:new Map(),board:[],sig:'',view:'map',filter:'all',sel:null,fixOpen:false,
+  feed:{t:0,ok:false,live:false,err:'',n:0,pump:0,stale:false},geo:null,holeBy:{},geoState:'idle',geoErr:'',
+  me:null,gps:'off',gpsMsg:'',watch:null,followMe:false,wantCenter:false,pickMe:false,compass:false,
+  follow:new Set(LS.get('ig_follow',[])),paceUser:LS.get('ig_pace',null),paceAuto:null,anchors:LS.get('ig_anchors',{}),base:LS.get('ig_base','sat'),lastErr:''};
+const pace=()=>S.paceUser||S.paceAuto||1;
+const round=()=>clamp(Math.floor((Date.now()-DAY1)/864e5)+1,1,4);
+const newPlayer=name=>({k:key(name),name,sur:surname(name),ctry:'',prev:null,tot:null,today:null,thru:0,liveThru:null,tee:0,start:0,posN:0,startN:0,pos:''});
+
+function loadBase(){
+  for(const r of BASE){const hm=r[0].split(':'),t=BASE_DAY+hm[0]*36e5+hm[1]*6e4;
+    for(let i=2;i<r.length;i+=2){const p=newPlayer(r[i]);p.prev=p.tot=r[i+1];p.tee=t;p.start=r[1];S.players.set(p.k,p)}}
+  const snap=LS.get('ig_snap',null);                       // last good feed read, so a reload opens on it
+  if(snap&&snap.t>BASE_DAY+10*36e5&&Array.isArray(snap.p)&&snap.p.length>=50){S.players.clear();
+    for(const a of snap.p){const p=newPlayer(a[0]);p.ctry=a[1];p.prev=a[2];p.tot=a[3];p.today=a[4];p.thru=a[5];p.tee=a[6];p.start=a[7];S.players.set(p.k,p)}}
+}
+function saveSnap(){LS.set('ig_snap',{t:Date.now(),p:[...S.players.values()].map(p=>[p.name,p.ctry,p.prev,p.tot,p.today,p.thru,p.tee,p.start])})}
+function sigOf(){let s='';for(const p of S.players.values())s+=p.k+p.tee+p.start+';';return s}
+function buildGroups(){
+  if(LG)LG.clearLayers();
+  const m=new Map();
+  for(const p of S.players.values()){if(!p.tee||(p.start!==1&&p.start!==10))continue;const id=p.tee+'_'+p.start;if(!m.has(id))m.set(id,{id,time:p.tee,start:p.start,players:[],mk:null,mkHtml:''});m.get(id).players.push(p)}
+  S.groups=[...m.values()].sort((a,b)=>a.time-b.time||a.start-b.start);S.groupOf=new Map();
+  for(const g of S.groups){g.seq=[];for(let i=0;i<18;i++)g.seq.push((g.start-1+i)%18+1);
+    g.st=[];g.en=[];let c=0;g.seq.forEach((h,i)=>{if(i===9)c+=TURN;g.st.push(c);c+=DUR[PAR[h-1]];g.en.push(c)});
+    const a=S.anchors[g.id];g.anchor=a&&a.t>=g.time?{t:a.t,m:a.m}:{t:g.time,m:0};g.cap=null;g.capT=0;g.lastThru=null;
+    g.players.forEach(p=>S.groupOf.set(p.k,g))}
+  S.sig=sigOf();
+}
+function rank(){
+  const arr=[...S.players.values()];
+  const place=(val,set)=>{const s=arr.slice().sort((a,b)=>val(a)-val(b)),cnt={};let pos=0;s.forEach((p,i)=>{if(i===0||val(p)!==val(s[i-1]))pos=i+1;set(p,pos);cnt[pos]=(cnt[pos]||0)+1});return cnt};
+  place(p=>p.prev==null?999:p.prev,(p,n)=>{p.startN=n});
+  const cnt=place(p=>p.tot==null?999:p.tot,(p,n)=>{p.posN=n});
+  arr.forEach(p=>{p.pos=p.tot==null?'–':(cnt[p.posN]>1?'T':'')+p.posN});
+  arr.sort((a,b)=>a.posN-b.posN||(b.thru||0)-(a.thru||0)||a.sur.localeCompare(b.sur));
+  S.board=arr;S.moved=arr.some(p=>p.today!=null);
+}
+
+/* ---------- where is a group ---------- */
+function mNow(g,t){let m=g.anchor.m+(t-g.anchor.t)/6e4/pace();if(g.cap!=null&&t-g.capT<36e4)m=Math.min(m,g.cap);return m}
+function locate(g,t){const m=mNow(g,t);if(m<0)return {state:'pre'};if(m>=g.en[17])return {state:'done'};let i=0;while(m>=g.en[i])i++;const f=m<g.st[i]?0:(m-g.st[i])/(g.en[i]-g.st[i]),P=PAR[g.seq[i]-1];return {state:'on',i,h:g.seq[i],f,part:f<.13?'tee':f>=GREEN_AT[P]?'green':'fairway'}}
+const etaAt=(g,m)=>g.anchor.t+(m-g.anchor.m)*pace()*6e4;
+function spotTimes(g,h,kind){const i=g.seq.indexOf(h),d=g.en[i]-g.st[i],P=PAR[h-1];return kind==='tee'?[etaAt(g,g.st[i]),etaAt(g,g.st[i]+.12*d+1)]:[etaAt(g,g.st[i]+GREEN_AT[P]*d),etaAt(g,g.en[i])]}
+function arrivals(h,kind,now){const out=[];for(const g of S.groups){const t=spotTimes(g,h,kind);if(t[1]<now)continue;out.push({g,tA:t[0],tL:t[1],here:t[0]<=now})}return out.sort((a,b)=>a.tA-b.tA)}
+function reconcile(tf){                                   // pin the pace model to holes completed, when a feed has them
+  const rd=[];
+  for(const g of S.groups){let thr=-1;for(const p of g.players)if(p.liveThru!=null)thr=Math.max(thr,p.liveThru);if(thr<0)continue;
+    if(thr===0&&(tf<g.time||tf-g.time>25*6e4))continue;   // no reading for this group yet
+    rd.push([g,thr])}
+  const obs=rd.filter(x=>x[1]>=2&&x[1]<=17).map(x=>((tf-x[0].time)/6e4)/((x[0].en[x[1]-1]+x[0].en[x[1]])/2)).sort((a,b)=>a-b);
+  if(obs.length>=3)S.paceAuto=clamp(obs[obs.length>>1],.75,1.5);   // set the pace first, then pin each group with it
+  for(const x of rd){const g=x[0],thr=x[1];
+    if(thr>=18){g.anchor={t:tf,m:g.en[17]+1};g.cap=null;continue}
+    const lo=thr===0?0:g.en[thr-1],hi=g.en[thr],m=g.anchor.m+(tf-g.anchor.t)/6e4/pace();
+    if(g.lastThru!=null&&thr>g.lastThru)g.anchor={t:tf,m:lo+.3};else if(m<lo)g.anchor={t:tf,m:lo+.5};else if(m>=hi)g.anchor={t:tf,m:hi-1};
+    g.cap=hi-.3;g.capT=tf;g.lastThru=thr}
+}
+function setGroupHole(g,h){const i=g.seq.indexOf(h),t=Date.now(),m=g.st[i]+.4*(g.en[i]-g.st[i]);
+  if(i>=3&&t>g.time){const k=((t-g.time)/6e4)/m;if(k>=.85&&k<=1.3){S.paceUser=k;LS.set('ig_pace',k)}}   // a believable pace moves every group; an outlier moves only this one
+  g.anchor={t,m};g.cap=null;S.anchors[g.id]={t,m};LS.set('ig_anchors',S.anchors)}
+const lead=g=>{const f=g.players.filter(p=>S.follow.has(p.k)),pool=f.length?f:g.players;return pool.reduce((a,b)=>(b.posN||999)<(a.posN||999)?b:a)};
+const names=g=>g.players.slice().sort((a,b)=>(a.posN||999)-(b.posN||999)).map(p=>p.sur).join(', ');
+const interest=g=>{let s=0;for(const p of g.players){if(S.follow.has(p.k))s+=60;if(p.posN&&p.posN<=3)s+=24;else if(p.posN&&p.posN<=10)s+=10}return s};
+
+/* ---------- scores feed ---------- */
+function applyEspn(j,tf){
+  const ev=j&&j.events&&j.events[0],comp=ev&&ev.competitions&&ev.competitions[0];
+  if(!comp||!Array.isArray(comp.competitors)||!comp.competitors.length)throw new Error('feed has no players');
+  const period=(comp.status&&comp.status.period)||(ev.status&&ev.status.period)||0;
+  let live=0,fin=0,n=0;const seen=new Set();
+  for(const c of comp.competitors){const a=c.athlete||{},name=a.displayName||a.fullName;if(!name)continue;n++;
+    const st=c.status||{},k=key(name);let p=S.players.get(k);if(!p){p=newPlayer(name);S.players.set(k,p)}seen.add(k);
+    if(a.flag&&a.flag.alt)p.ctry=String(a.flag.alt);
+    const tot=parNum(c.score&&typeof c.score==='object'?c.score.displayValue:c.score),thru=num(st.thru)||0,per=num(st.period)||period;
+    if(st.teeTime){const t=Date.parse(st.teeTime);if(!isNaN(t))p.tee=t}
+    const sh=num(st.startHole);if(sh===1||sh===10)p.start=sh;
+    let today=null;
+    if(thru>0){const ls=(Array.isArray(c.linescores)?c.linescores:[]).find(l=>num(l.period)===per);if(ls)today=parNum(ls.displayValue);
+      if(today!=null&&Math.abs(today)>25)today=null;   // a stroke count, not a score to par
+      if(today==null){const m=String(st.detail||'').match(/^\s*([+\-−]?\d+|E)\s*\(/i);if(m)today=parNum(m[1])}}
+    if(tot!=null){p.tot=tot;p.today=today;p.prev=today==null?tot:tot-today}
+    p.thru=thru;p.liveThru=thru;if(thru>0&&thru<18)live++;if(thru>=18)fin++}
+  if(n>=50)for(const k of [...S.players.keys()])if(!seen.has(k))S.players.delete(k);
+  const firstTee=Math.min(...[...S.players.values()].map(p=>p.tee||Infinity));
+  S.feed.n=n;S.feed.live=live>=3;S.feed.done=fin>=n-1&&n>0;S.feed.stale=!S.feed.live&&!S.feed.done&&tf>firstTee+30*6e4;
+  saveSnap();
+}
+async function getJson(url,ms){const c=new AbortController(),to=setTimeout(()=>c.abort(),ms||15000);try{const r=await fetch(url,{cache:'no-store',signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(to)}}
+async function pollPump(){                                 // optional data.json beside this page: {asOf, source, players:[{n,tot,today,thru}]}
+  if(Date.now()-(S.feed.pumpTry||0)<118e3)return;S.feed.pumpTry=Date.now();
+  let j;try{j=await getJson('data.json?t='+Math.floor(Date.now()/6e4),8000)}catch(e){return}
+  if(!j||!Array.isArray(j.players)||S.feed.live)return;const t=Date.parse(j.asOf)||0;if(!t||t<=S.feed.pump)return;let n=0;
+  for(const r of j.players){const p=S.players.get(key(r.n||''));if(!p)continue;n++;const tot=parNum(r.tot),td=r.today==null?null:parNum(r.today),th=num(r.thru);
+    if(tot!=null)p.tot=tot;p.today=td;if(th!=null){p.thru=th;p.liveThru=th}p.prev=p.tot==null?p.prev:(td==null?p.tot:p.tot-td)}
+  if(n>=10){S.feed.pump=t;S.feed.pumpSrc=String(j.source||'');if(S.sig!==sigOf())buildGroups();reconcile(t)}
+}
+let polling=false;
+async function pollFeed(){
+  if(polling)return;polling=true;let err=null,ok=false;const tf=Date.now();
+  for(const u of FEEDS){try{applyEspn(await getJson(u),tf);ok=true;err=null;break}catch(e){err=e}}
+  S.feed.t=tf;S.feed.ok=ok;S.feed.err=ok?'':String(err&&err.message||err||'unreachable');
+  try{if(S.sig!==sigOf())buildGroups();if(ok&&S.feed.live)reconcile(tf);await pollPump()}catch(e){S.lastErr=String(e.message||e)}
+  polling=false;rank();drawGroups();render();
+}
+
+/* ---------- course layout from OpenStreetMap ---------- */
+function parseOverpass(j){
+  const G={holes:[],greens:[],courses:[]};
+  for(const e of (j&&j.elements)||[]){const t=e.tags||{};
+    if(t.leisure==='golf_course'){let bb=null;if(e.bounds)bb=[e.bounds.minlat,e.bounds.minlon,e.bounds.maxlat,e.bounds.maxlon];else{let pts=e.geometry||[];if(e.members)e.members.forEach(m=>{if(m.geometry)pts=pts.concat(m.geometry)});if(pts.length){const la=pts.map(p=>p.lat),lo=pts.map(p=>p.lon);bb=[Math.min(...la),Math.min(...lo),Math.max(...la),Math.max(...lo)]}}if(bb)G.courses.push({name:String(t.name||''),bb});continue}
+    if(e.type!=='way'||!Array.isArray(e.geometry)||e.geometry.length<2)continue;const pts=e.geometry.map(p=>[p.lat,p.lon]);
+    if(t.golf==='hole'){const n=parseInt(t.ref||(String(t.name||'').match(/\d+/)||[])[0],10);if(n>=1&&n<=18)G.holes.push({n,line:pts,len:lineLen(pts)})}
+    else if(t.golf==='green')G.greens.push(centroid(pts))}
+  return G;
+}
+function pickCourse(G){
+  let hs=G.holes;if(!hs.length)return [];
+  const mid=h=>h.line[h.line.length>>1],ctr=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2],inBB=(p,b)=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3],distinct=a=>new Set(a.map(h=>h.n)).size,cen=a=>centroid(a.map(mid));
+  const gp=G.courses.find(c=>/gary\s*player/i.test(c.name)),lost=G.courses.find(c=>/lost\s*city/i.test(c.name));
+  let sets=[hs];
+  if(hs.length-distinct(hs)>=6){                      // many hole numbers twice: two courses in view, so split into two clusters
+    let a=mid(hs.reduce((x,y)=>mid(x)[1]<mid(y)[1]?x:y)),b=mid(hs.reduce((x,y)=>mid(x)[1]>mid(y)[1]?x:y)),A=[],B=[];
+    for(let it=0;it<8;it++){A=[];B=[];for(const h of hs)(dist(mid(h),a)<dist(mid(h),b)?A:B).push(h);if(A.length)a=centroid(A.map(mid));if(B.length)b=centroid(B.map(mid))}
+    const shared=[...new Set(A.map(h=>h.n))].filter(n=>B.some(h=>h.n===n)).length;
+    if(shared>=6)sets=[A,B]}                           // the same numbers on both sides means two courses, not one course cut in half
+  let pick=sets[0];
+  if(sets.length>1){
+    if(gp)pick=sets.reduce((x,y)=>dist(cen(x),ctr(gp.bb))<=dist(cen(y),ctr(gp.bb))?x:y);
+    else if(lost)pick=sets.reduce((x,y)=>dist(cen(x),ctr(lost.bb))>=dist(cen(y),ctr(lost.bb))?x:y);
+    else pick=sets.reduce((x,y)=>cen(x)[1]>=cen(y)[1]?x:y)}   // Gary Player CC lies east of the Lost City course
+  else if(lost&&((!gp&&inBB(cen(pick),lost.bb))||(gp&&dist(cen(pick),ctr(lost.bb))<dist(cen(pick),ctr(gp.bb)))))return [];   // only the other course is mapped
+  const by={};for(const h of pick)if(!by[h.n]||h.len>by[h.n].len)by[h.n]=h;
+  const out=Object.values(by).sort((x,y)=>x.n-y.n);
+  for(const h of out){if(G.greens.length){const near=p=>Math.min(...G.greens.map(g=>dist(g,p))),p0=h.line[0],p1=h.line[h.line.length-1];if(near(p0)+15<near(p1))h.line.reverse()}
+    h.tee=h.line[0];h.green=h.line[h.line.length-1];h.len=Math.round(h.len)}
+  return out;
+}
+function setGeo(geo,first){S.geo=geo;S.holeBy={};geo.holes.forEach(h=>{S.holeBy[h.n]=h});S.geoState='ok';drawHoles();if(first&&!S.followMe)fitCourse();drawGroups();paintMsg();render()}
+async function loadGeo(force){
+  const c=LS.get('ig_geo',null);let had=false;
+  if(!force&&c&&Array.isArray(c.holes)&&c.holes.length){setGeo(c,true);had=true;if(Date.now()-c.t<5*864e5)return}
+  if(!had){S.geoState='loading';paintMsg()}
+  const q='[out:json][timeout:25];(way["golf"~"^(hole|green)$"]('+BBOX+');nwr["leisure"="golf_course"]('+BBOX+'););out tags geom;';
+  let err=null;
+  for(const u of OVERPASS){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),28000);
+    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal});
+      if(!r.ok)throw new Error('HTTP '+r.status);const G=parseOverpass(await r.json()),holes=pickCourse(G);
+      if(!holes.length){err=new Error('OpenStreetMap has no numbered holes here');break}
+      const geo={t:Date.now(),holes};LS.set('ig_geo',geo);setGeo(geo,!had);return}
+    catch(e){err=e.name==='AbortError'?new Error('timed out'):e}finally{clearTimeout(to)}}
+  if(!had){S.geoState='fail';S.geoErr=String(err&&err.message||err);paintMsg();render()}
+}
+
+/* ---------- map ---------- */
+let map=null,LH=null,LG=null,meMk=null,meAcc=null;const tiles={};
+const icon=html=>L.divIcon({className:'',html,iconSize:[0,0]});
+function initMap(){
+  if(!window.L){S.geoState='nomap';return}
+  map=L.map('map',{zoomControl:false,zoomSnap:.5,minZoom:11,maxZoom:20});
+  tiles.sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:20,maxNativeZoom:18,attribution:'Imagery &copy; Esri, Maxar'});
+  tiles.osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,attribution:'&copy; OpenStreetMap contributors'});
+  (tiles[S.base]||tiles.sat).addTo(map);
+  LH=L.layerGroup().addTo(map);LG=L.layerGroup().addTo(map);
+  map.setView([-25.342,27.098],14);
+  map.on('dragstart',()=>{if(S.followMe){S.followMe=false;paintFab()}});
+  map.on('click',e=>{if(S.pickMe){S.pickMe=false;setMe({lat:e.latlng.lat,lon:e.latlng.lng,acc:0,hd:null,manual:true,t:Date.now()});paintMsg();return}closeCard()});
+}
+function fitCourse(){if(!map)return;const pts=[];if(S.geo)S.geo.holes.forEach(h=>h.line.forEach(p=>pts.push(p)));if(pts.length)map.fitBounds(L.latLngBounds(pts),{padding:[26,26]});else if(S.me)map.setView([S.me.lat,S.me.lon],16)}
+function drawHoles(){
+  if(!map||!S.geo)return;LH.clearLayers();const col=S.base==='sat'?'#ffffff':'#0b4a2e';
+  for(const h of S.geo.holes){
+    L.polyline(h.line,{color:col,weight:2.5,opacity:.75,dashArray:'5 7',interactive:false}).addTo(LH);
+    L.marker(h.tee,{icon:icon('<div class="tn">'+h.n+'</div>'),zIndexOffset:50}).on('click',()=>openHole(h.n)).addTo(LH);
+    L.marker(h.green,{icon:icon('<div class="hn">'+h.n+'</div>'),zIndexOffset:100}).on('click',()=>openHole(h.n)).addTo(LH)}
+}
+function pill(g){const p=lead(g),fo=g.players.some(q=>S.follow.has(q.k)),ld=g.players.some(q=>q.posN&&q.posN<=3),sel=S.sel&&S.sel.t==='g'&&S.sel.id===g.id;
+  return '<div class="gp'+(fo?' fo':'')+(ld?' ld':'')+(sel?' sel':'')+'"><span>'+esc(p.sur)+'</span><b class="'+cls(p.tot)+'">'+fmtPar(p.tot)+'</b></div>'}
+function groupLL(g,pr){const H=S.holeBy[pr.h];return H?along(H.line,pathFrac(PAR[pr.h-1],pr.f)):null}
+function drawGroups(){
+  if(!map)return;const now=Date.now();
+  for(const g of S.groups){const pr=locate(g,now),ll=pr.state==='on'?groupLL(g,pr):null;
+    if(!ll){if(g.mk){LG.removeLayer(g.mk);g.mk=null}continue}
+    const html=pill(g);
+    if(!g.mk){g.mk=L.marker(ll,{icon:icon(html),zIndexOffset:500}).on('click',()=>openGroup(g.id)).addTo(LG);g.mkHtml=html}
+    else{g.mk.setLatLng(ll);if(g.mkHtml!==html){g.mk.setIcon(icon(html));g.mkHtml=html}}}
+}
+function drawMe(){
+  if(!map)return;
+  if(!S.me){if(meMk){map.removeLayer(meMk);map.removeLayer(meAcc);meMk=meAcc=null}return}
+  const ll=[S.me.lat,S.me.lon],html='<div class="me'+(S.me.manual?' man':'')+'"><i></i></div>';
+  if(!meMk){meAcc=L.circle(ll,{radius:S.me.acc||1,color:'#1668e3',weight:1,fillOpacity:.12,interactive:false}).addTo(map);meMk=L.marker(ll,{icon:icon(html),zIndexOffset:1000,interactive:false}).addTo(map);meMk._h=html}
+  else{meMk.setLatLng(ll);meAcc.setLatLng(ll);meAcc.setRadius(S.me.acc||1);if(meMk._h!==html){meMk.setIcon(icon(html));meMk._h=html}}
+  paintHeading();if(S.followMe)map.panTo(ll);
+}
+function paintHeading(){const el=meMk&&meMk.getElement&&meMk.getElement(),i=el&&el.querySelector('i');if(!i)return;if(S.me&&S.me.hd!=null&&!S.me.manual){i.style.display='block';i.style.transform='rotate('+Math.round(S.me.hd)+'deg)'}else i.style.display='none'}
+function paintFab(){const b=$('#fab-loc');if(b)b.classList.toggle('on',S.gps==='on'&&S.followMe)}
+function paintMsg(){
+  let t='';
+  if(S.pickMe)t='Tap the map where you are standing.';
+  else if(S.geoState==='nomap')t='The map library did not load. Check your signal and reload the page.';
+  else if(S.geoState==='loading')t='Loading the hole layout…';
+  else if(S.geoState==='fail')t='Hole layout did not load ('+S.geoErr+'). Tap to retry.';
+  else if(S.gps==='asking')t='Waiting for your position…';
+  else if(S.gps==='denied')t='Location is blocked for this site. Open the Watch tab for the fix.';
+  else if(!S.feed.live&&S.groups.length)t='Group positions are estimates from tee times.';
+  $('#mapmsg').textContent=t;
+}
+function focus(ll,z){if(!map||!ll)return;S.followMe=false;paintFab();map.setView(ll,Math.max(map.getZoom(),z||16.5))}
+
+/* ---------- position ---------- */
+function setMe(m){S.me=m;drawMe();paintFab();softRender();if(S.sel&&!S.fixOpen)renderCard()}
+function startGps(center){
+  if(!navigator.geolocation){S.gps='none';paintMsg();render();return}
+  if(center)S.wantCenter=true;
+  if(S.watch!=null){if(S.me&&!S.me.manual&&center&&map){S.followMe=true;S.wantCenter=false;map.setView([S.me.lat,S.me.lon],Math.max(map.getZoom(),17));paintFab()}return}
+  S.gps='asking';paintMsg();
+  S.watch=navigator.geolocation.watchPosition(p=>{
+    const c=p.coords,hd=S.me&&!S.me.manual?S.me.hd:null,m={lat:c.latitude,lon:c.longitude,acc:c.accuracy||0,hd,manual:false,t:Date.now()};
+    if(!S.compass&&c.heading!=null&&!isNaN(c.heading)&&c.speed>.7)m.hd=c.heading;
+    S.gps='on';LS.set('ig_gps',1);
+    if(S.wantCenter&&map){S.wantCenter=false;S.followMe=true;map.setView([m.lat,m.lon],Math.max(map.getZoom(),17))}
+    setMe(m);paintMsg();
+  },e=>{S.gps=e.code===1?'denied':'error';S.gpsMsg=e.message||'';if(e.code===1){navigator.geolocation.clearWatch(S.watch);S.watch=null;LS.set('ig_gps',0)}paintMsg();render()},
+  {enableHighAccuracy:true,maximumAge:3000,timeout:25000});
+}
+function askCompass(){
+  const D=window.DeviceOrientationEvent;if(!D||S.compass)return;let raf=0;
+  const on=()=>{S.compass=true;window.addEventListener('deviceorientation',e=>{let h=null;if(typeof e.webkitCompassHeading==='number'&&!isNaN(e.webkitCompassHeading))h=e.webkitCompassHeading;else if(e.absolute&&typeof e.alpha==='number')h=360-e.alpha;if(h==null||!S.me||S.me.manual)return;S.me.hd=h;if(!raf)raf=requestAnimationFrame(()=>{raf=0;paintHeading()})},true)};
+  if(typeof D.requestPermission==='function')D.requestPermission().then(r=>{if(r==='granted')on()}).catch(()=>{});else on();
+}
+const myLL=()=>S.me?[S.me.lat,S.me.lon]:null;
+function nearest(me){let best=null;if(!S.geo)return null;for(const h of S.geo.holes)for(const kind of ['tee','green']){const d=dist(me,h[kind]);if(!best||d<best.d)best={h:h.n,kind,d,ll:h[kind]}}return best}
+
+/* ---------- where to watch ---------- */
+function suggest(me,now){
+  const out=[];
+  for(const g of S.groups){const pr=locate(g,now);if(pr.state==='done')continue;const i0=pr.state==='pre'?0:pr.i;let best=null;
+    for(let i=i0;i<Math.min(18,i0+6);i++){const h=g.seq[i],H=S.holeBy[h];if(!H)continue;
+      for(const kind of ['green','tee']){const t=spotTimes(g,h,kind);if(t[1]<now+6e4)continue;const walk=walkMin(me,H[kind]),meAt=now+walk*6e4;if(meAt>t[1]-9e4)continue;
+        const wait=Math.max(0,(t[0]-meAt)/6e4);if(wait>35)continue;const cost=walk+.6*wait+(kind==='tee'?1.5:0);if(!best||cost<best.cost)best={g,h,kind,walk,wait,tA:t[0],cost,ll:H[kind]}}}
+    if(best){best.score=interest(g)-best.cost;out.push(best)}}
+  return out.sort((a,b)=>b.score-a.score).slice(0,6);
+}
+function hubs(now){
+  if(!S.geo)return [];const pts=[];for(const h of S.geo.holes){pts.push({h:h.n,kind:'green',ll:h.green});pts.push({h:h.n,kind:'tee',ll:h.tee})}
+  const seen=new Set(),out=[];
+  for(const p of pts){const m=pts.filter(q=>dist(p.ll,q.ll)<=95);if(new Set(m.map(q=>q.h)).size<2)continue;const id=m.map(q=>q.h+q.kind[0]).sort().join(',');if(seen.has(id))continue;seen.add(id);
+    let traffic=0;for(const q of m)traffic+=arrivals(q.h,q.kind,now).filter(a=>a.tA<now+40*6e4).length;
+    out.push({id,spots:m,ll:centroid(m.map(q=>q.ll)),holes:new Set(m.map(q=>q.h)).size,traffic})}
+  const keep=out.filter(a=>!out.some(b=>b!==a&&b.spots.length>a.spots.length&&a.spots.every(s=>b.spots.includes(s))));
+  return keep.sort((a,b)=>b.spots.length-a.spots.length||b.traffic-a.traffic).slice(0,5);
+}
+function sunHint(ll){const s=sun(Date.now(),ll[0],ll[1]);if(s.el<=2)return '';if(s.el>55)return 'The sun is high overhead, so shade matters more than angle.';const w=WORD[compass(s.az)];return 'The sun is in the '+w+'; stand on the '+w+' side so it is behind you.'}
+
+/* ---------- views ---------- */
+function paintHeader(){
+  const d=new Date(),day=d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'Africa/Johannesburg'});
+  $('#evsub').textContent='Round '+round()+' · '+day+' · '+hhmm(d);
+  const c=$('#feedchip');c.className=S.feed.live?'live':(S.feed.t&&!S.feed.ok?'err':'');c.querySelector('span').textContent=S.feed.live?'LIVE':(S.feed.pump?'UPD '+hhmm(S.feed.pump):'EST');
+}
+function scoreNote(){
+  if(S.feed.live)return 'Live scores from ESPN, read at <b>'+hhmm(S.feed.t)+'</b>.';
+  if(S.feed.pump)return 'Scores updated at <b>'+hhmm(S.feed.pump)+'</b>'+(S.feed.pumpSrc?' ('+esc(S.feed.pumpSrc)+')':'')+'. Holes are estimates from tee times.';
+  if(S.feed.done)return 'Round complete. Scores from ESPN, read at <b>'+hhmm(S.feed.t)+'</b>.';
+  if(S.feed.ok&&S.feed.stale)return '<b>ESPN has not posted hole scores for this round yet</b>, so totals are from the start of the round and the holes are estimates from tee times. This page switches to live scores by itself when they appear.';
+  if(S.feed.t&&!S.feed.ok)return '<b>The score feed did not answer</b> ('+esc(S.feed.err)+'). Totals are the last ones read; holes are estimates from tee times.';
+  return 'Totals are from the start of the round; holes are estimates from tee times.';
+}
+function holeCell(p,now){if(p.liveThru!=null&&p.liveThru>=18)return 'F';const g=S.groupOf.get(p.k);if(!g)return '–';const pr=locate(g,now);return pr.state==='pre'?hhmm(g.time):pr.state==='done'?'F':(S.feed.live?'':'~')+pr.h}
+function renderBoard(){
+  const now=Date.now(),f=S.filter,hasC=S.board.some(p=>p.ctry);let rows=S.board;
+  if(f==='fol')rows=rows.filter(p=>S.follow.has(p.k));else if(f==='rsa')rows=rows.filter(p=>p.ctry==='South Africa');
+  const chip=(id,label)=>'<button class="chipb" data-act="filter" data-f="'+id+'" aria-pressed="'+(f===id)+'">'+label+'</button>';
+  let h='<div class="chips">'+chip('all','All '+S.board.length)+chip('fol','Following '+S.follow.size)+(hasC?chip('rsa','South Africans'):'')+'</div>';
+  h+='<div class="note">'+scoreNote()+' <a href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a></div>';
+  h+='<div class="thead"><span>Pos</span><span></span><span>Player</span><span>Tot</span><span>Rd</span><span>Hole</span><span></span></div>';
+  if(!rows.length)h+='<div class="note">'+(f==='fol'?'Tap a star to follow a player; followed players are highlighted on the map and weighted in the Watch tab.':'No players to show.')+'</div>';
+  for(const p of rows){const g=S.groupOf.get(p.k),fol=S.follow.has(p.k),d=p.startN-p.posN;
+    h+='<div class="row'+(fol?' fol':'')+'" data-act="group" data-id="'+(g?g.id:'')+'"><span class="pos">'+esc(p.pos)+'</span><span class="mv'+(d>0?' up':'')+'">'+(S.moved&&d?(d>0?'▲':'▼')+Math.abs(d):'')+'</span>'+
+      '<span class="nm"><b>'+esc(p.name)+'</b>'+(p.ctry?'<i>'+esc(p.ctry)+'</i>':'')+'</span><span class="sc '+cls(p.tot)+'">'+fmtPar(p.tot)+'</span><span class="td">'+(p.today==null?'–':fmtPar(p.today))+'</span><span class="hl">'+esc(holeCell(p,now))+'</span>'+
+      '<button class="st'+(fol?' on':'')+'" data-act="star" data-k="'+p.k+'" aria-pressed="'+fol+'" aria-label="Follow '+esc(p.name)+'">★</button></div>'}
+  $('#v-board').innerHTML=h;
+}
+function renderHoles(){
+  const now=Date.now();let h='<div class="note">Who is on each hole now, and when the next group reaches the tee. '+(S.feed.live?'':'Estimates from tee times.')+'</div>';
+  for(let n=1;n<=18;n++){const H=S.holeBy[n],on=[];for(const g of S.groups){const pr=locate(g,now);if(pr.state==='on'&&pr.h===n)on.push([g,pr])}
+    const next=arrivals(n,'tee',now).find(a=>!a.here);
+    h+='<div class="hrow" data-act="hole" data-n="'+n+'"><span class="hno">'+n+'</span><span class="hmeta"><b>Par '+PAR[n-1]+'</b>'+(H?'<i>'+H.len+' m</i>':'')+'</span><span class="hgrp">'+
+      (on.length?on.map(x=>'<em>'+esc(names(x[0]))+' <i>'+x[1].part+'</i></em>').join(''):'<u>clear</u>')+'</span><span class="hnext">'+(next?hhmm(next.tA)+'<small>next tee</small>':'')+'</span></div>'}
+  $('#v-holes').innerHTML=h;
+}
+function renderWatch(){
+  const now=Date.now(),me=myLL(),geo=S.geo&&S.geo.holes.length;let h='<div class="h">You</div><div class="box">';
+  if(me){const nr=geo?nearest(me):null;
+    h+='<p>'+(S.me.manual?'Spot set by hand.':'GPS on, accurate to about '+Math.max(1,Math.round(S.me.acc))+' m.')+(nr?(nr.d>5000?' You are '+metres(nr.d)+' from the course.':' Nearest: <b>'+nr.h+(nr.kind==='tee'?' tee':' green')+'</b>, '+metres(nr.d)+' '+compass(bearing(me,nr.ll))+'.'):'')+'</p>';
+    h+='<div class="btns"><button class="btn" data-act="locate">Show me on the map</button><button class="btn alt" data-act="pick">Set my spot by hand</button></div>';
+  }else{
+    h+=S.gps==='denied'?'<p><b>Location is blocked for this site.</b> In Safari tap the page menu at the left of the address bar, then Website Settings, then Location, and choose Allow. Reload the page afterwards.</p>':S.gps==='none'?'<p>This browser has no location service.</p>':S.gps==='error'?'<p>No position yet ('+esc(S.gpsMsg)+'). Step into the open and try again.</p>':'<p>Turn on GPS to see yourself on the map and get walking times.</p>';
+    h+='<div class="btns"><button class="btn" data-act="locate">Use my GPS</button><button class="btn alt" data-act="pick">Set my spot by hand</button></div>';
+  }
+  h+='</div>';
+  if(me&&geo){const nr=nearest(me);
+    if(nr.d<=5000){const sg=suggest(me,now);h+='<div class="h">Go now</div>';
+      if(!sg.length)h+='<div class="note">Nothing reachable in the next half hour. Play may be over for the day.</div>';
+      for(const s of sg)h+='<div class="sug" data-act="hole" data-n="'+s.h+'"><div class="w">'+Math.max(1,Math.round(s.walk))+'<small>min walk</small></div><div><b>'+s.h+(s.kind==='tee'?' tee':' green')+': '+esc(names(s.g))+'</b><span>'+(s.tA<=now+s.walk*6e4?'They are there when you arrive.':'They arrive about '+hhmm(s.tA)+', '+mins(s.wait)+' after you.')+(interest(s.g)>=60?' Following.':'')+'</span></div></div>';
+      const ar=arrivals(nr.h,nr.kind,now).slice(0,5);h+='<div class="h">Stay put at '+nr.h+(nr.kind==='tee'?' tee':' green')+'</div>';
+      if(!ar.length)h+='<div class="note">No more groups come through here today.</div>';
+      for(const a of ar)h+='<div class="sug" data-act="group" data-id="'+a.g.id+'"><div class="w">'+(a.here?'Now':hhmm(a.tA))+'</div><div><b>'+esc(names(a.g))+'</b><span>Best placed: '+esc(lead(a.g).pos)+', '+fmtPar(lead(a.g).tot)+'</span></div></div>'}
+  }else if(!geo){h+='<div class="note">Walking times and vantage points need the hole layout, which '+(S.geoState==='loading'?'is still loading.':'has not loaded.')+'</div>'}
+  if(geo){const hb=hubs(now);if(hb.length){h+='<div class="h">One spot, several holes</div>';
+    for(const b of hb)h+='<div class="sug" data-act="spot" data-ll="'+b.ll[0].toFixed(6)+','+b.ll[1].toFixed(6)+'"><div class="w">'+b.spots.length+'<small>views</small></div><div><b>'+b.spots.map(q=>q.h+(q.kind==='tee'?' tee':' green')).join(' · ')+'</b><span>'+b.traffic+' group visits in the next 40 min'+(me&&nearest(me).d<=5000?'; '+mins(walkMin(me,b.ll))+' walk':'')+'</span></div></div>'}}
+  const total=(S.groups[0]?S.groups[0].en[17]:279)*pace();
+  h+='<div class="h">Pace of play</div><div class="box"><p>A round is taking about <b>'+Math.floor(total/60)+' h '+String(Math.round(total%60)).padStart(2,'0')+'</b>'+(S.paceUser?' (set by you).':S.paceAuto?' (measured from live scores).':' (typical for three-balls).')+' If groups show ahead of where you see them, slide right.</p><input type="range" id="pace" min="0.85" max="1.35" step="0.01" value="'+pace().toFixed(2)+'" aria-label="Pace of play"><div class="btns"><button class="btn alt" data-act="pace-auto">Reset pace</button></div><p style="margin-top:8px">Faster fix: tap a group on the map, then choose the hole you can see them on.</p></div>';
+  h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> '+(geo?S.geo.holes.length+' holes from OpenStreetMap.':S.geoState==='loading'?'loading…':'not loaded ('+esc(S.geoErr||S.geoState)+').')+'</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<div class="btns"><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a><button class="btn alt" data-act="reload-geo">Reload hole layout</button></div><p style="margin-top:8px">Your position stays on this phone. Version '+VERSION+'.</p></div>';
+  $('#v-watch').innerHTML=h;
+}
+function closeCard(){if(!S.sel)return;S.sel=null;S.fixOpen=false;$('#card').hidden=true;drawGroups()}
+function renderCard(){
+  const el=$('#card');if(!S.sel){el.hidden=true;return}const now=Date.now(),me=myLL();let h='';
+  if(S.sel.t==='g'){const g=S.groups.find(x=>x.id===S.sel.id);if(!g){closeCard();return}const pr=locate(g,now);
+    const title=pr.state==='pre'?'Tees off '+hhmm(g.time):pr.state==='done'?'Finished':'On hole '+pr.h+', '+pr.part;
+    h+='<div class="ch"><h2>'+title+'<small>'+(pr.state==='on'&&!S.feed.live?'Estimate from the '+hhmm(g.time)+' tee time off the '+(g.start===1?'1st':'10th')+'.':'Started '+hhmm(g.time)+' off the '+(g.start===1?'1st':'10th')+'.')+'</small></h2><button class="x" data-act="close" aria-label="Close">×</button></div>';
+    for(const p of g.players.slice().sort((a,b)=>(a.posN||999)-(b.posN||999))){const fol=S.follow.has(p.k);h+='<div class="cp"><span class="pos">'+esc(p.pos)+'</span><span class="nm"><b>'+esc(p.name)+'</b>'+(p.ctry?'<i>'+esc(p.ctry)+'</i>':'')+'</span><span class="sc '+cls(p.tot)+'">'+fmtPar(p.tot)+'</span><span class="td">'+(p.today==null?'–':fmtPar(p.today))+'</span><button class="st'+(fol?' on':'')+'" data-act="star" data-k="'+p.k+'" aria-pressed="'+fol+'" aria-label="Follow '+esc(p.name)+'">★</button></div>'}
+    if(pr.state==='on'){const H=S.holeBy[pr.h],t=spotTimes(g,pr.h,'green'),nx=pr.i<17?g.seq[pr.i+1]:0;
+      h+='<p class="cm">'+(t[0]>now?'Reaches the '+pr.h+' green about <b>'+hhmm(t[0])+'</b>':'On the '+pr.h+' green until about <b>'+hhmm(t[1])+'</b>')+(nx?', then the '+nx+' tee about <b>'+hhmm(etaAt(g,g.st[pr.i+1]))+'</b>.':'.')+' Finishes about '+hhmm(etaAt(g,g.en[17]))+'.</p>';
+      if(me&&H){const ll=groupLL(g,pr),d=dist(me,H.green);if(d<=5000)h+='<p class="cm">From you: the '+pr.h+' green is <b>'+metres(d)+'</b> '+compass(bearing(me,H.green))+', about '+mins(walkMin(me,H.green))+' on foot'+(ll?'; the group is '+metres(dist(me,ll))+' away.':'.')+'</p>'}
+      h+='<div class="btns"><button class="btn alt" data-act="fix">Wrong hole? Fix it</button><button class="btn alt" data-act="hole" data-n="'+pr.h+'">Hole '+pr.h+'</button></div>';
+      if(S.fixOpen){h+='<div class="fix">';for(let n=1;n<=18;n++)h+='<button data-act="fixhole" data-n="'+n+'">'+n+'</button>';h+='</div><p class="cm">Pick the hole you can see them on. The other groups shift to match that pace.</p>'}}
+  }else{const n=S.sel.n,H=S.holeBy[n],ar=arrivals(n,'green',now),here=ar.filter(a=>a.here),next=ar.filter(a=>!a.here).slice(0,4);
+    h+='<div class="ch"><h2>Hole '+n+'<small>Par '+PAR[n-1]+(H?', about '+H.len+' m':'')+'</small></h2><button class="x" data-act="close" aria-label="Close">×</button></div>';
+    h+='<p class="cm">'+(here.length?'On the green now: <b>'+here.map(a=>esc(names(a.g))).join('; ')+'</b>.':'Nobody on the green right now.')+'</p>';
+    if(next.length){h+='<ul class="arr">';for(const a of next)h+='<li data-act="group" data-id="'+a.g.id+'"><b>'+hhmm(a.tA)+'</b><span>'+esc(names(a.g))+'</span></li>';h+='</ul>'}else if(!here.length)h+='<p class="cm">No more groups are due here today.</p>';
+    if(H){if(me){const d=dist(me,H.green);if(d<=5000)h+='<p class="cm">From you: green <b>'+metres(d)+'</b> '+compass(bearing(me,H.green))+', about '+mins(walkMin(me,H.green))+'; tee '+metres(dist(me,H.tee))+' '+compass(bearing(me,H.tee))+'.</p>'}
+      const near=[];for(const o of S.geo.holes)if(o.n!==n)for(const kind of ['tee','green'])if(dist(H.green,o[kind])<=95)near.push(o.n+(kind==='tee'?' tee':' green'));
+      h+='<p class="cm">Best view: behind the green on the line of the hole, where approach shots come straight at you.'+(near.length?' The '+near.join(' and the ')+' '+(near.length>1?'are':'is')+' a short step away.':'')+' '+sunHint(H.green)+'</p>'}}
+  el.innerHTML=h;el.hidden=false;
+}
+function openGroup(id,jump){if(!id)return;S.sel={t:'g',id};S.fixOpen=false;if(jump)show('map');const g=S.groups.find(x=>x.id===id);if(g&&jump){const pr=locate(g,Date.now());if(pr.state==='on')focus(groupLL(g,pr),16.5)}renderCard();drawGroups()}
+function openHole(n,jump){S.sel={t:'h',n};S.fixOpen=false;if(jump){show('map');const H=S.holeBy[n];if(H)focus(H.green,16.5)}renderCard();drawGroups()}
+function show(v){S.view=v;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v?'page':'false'));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),60);render()}
+function render(){try{paintHeader();paintMsg();if(S.view==='board')renderBoard();else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles()}catch(e){S.lastErr=String(e&&e.message||e)}}
+let softT=0;function softRender(){const n=Date.now();if(n-softT<3000||S.view==='map'||S.view==='board')return;softT=n;if(document.activeElement&&document.activeElement.id==='pace')return;render()}
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;
+  if(a==='tab')show(el.dataset.v);
+  else if(a==='star'){const k=el.dataset.k;if(S.follow.has(k))S.follow.delete(k);else S.follow.add(k);LS.set('ig_follow',[...S.follow]);drawGroups();render();if(S.sel)renderCard()}
+  else if(a==='group')openGroup(el.dataset.id,true);
+  else if(a==='hole')openHole(+el.dataset.n,true);
+  else if(a==='spot'){const p=el.dataset.ll.split(',').map(Number);show('map');focus(p,17)}
+  else if(a==='filter'){S.filter=el.dataset.f;renderBoard()}
+  else if(a==='close')closeCard();
+  else if(a==='fix'){S.fixOpen=!S.fixOpen;renderCard()}
+  else if(a==='fixhole'){const g=S.groups.find(x=>S.sel&&x.id===S.sel.id);if(g){setGroupHole(g,+el.dataset.n);S.fixOpen=false;drawGroups();renderCard();render()}}
+  else if(a==='locate'){if(S.view!=='map')show('map');askCompass();startGps(true)}
+  else if(a==='pick'){S.pickMe=true;show('map');paintMsg()}
+  else if(a==='fit'){S.followMe=false;paintFab();fitCourse()}
+  else if(a==='layers'){if(!map)return;map.removeLayer(tiles[S.base]);S.base=S.base==='sat'?'osm':'sat';tiles[S.base].addTo(map);LS.set('ig_base',S.base);drawHoles()}
+  else if(a==='pace-auto'){S.paceUser=null;LS.set('ig_pace',null);S.anchors={};LS.set('ig_anchors',{});buildGroups();if(S.feed.live)reconcile(S.feed.t);drawGroups();render()}
+  else if(a==='reload-geo')loadGeo(true);
+  else if(a==='mapmsg'){if(S.geoState==='fail')loadGeo(true);else if(S.gps==='denied')show('watch')}
+});
+document.addEventListener('input',e=>{if(e.target.id==='pace'){S.paceUser=clamp(parseFloat(e.target.value)||1,.75,1.5);drawGroups()}});
+document.addEventListener('change',e=>{if(e.target.id==='pace'){LS.set('ig_pace',S.paceUser);render()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(Date.now()-S.feed.t>3e4)pollFeed();drawGroups();render()}});
+window.addEventListener('error',e=>{S.lastErr=(e.message||'error')+(e.lineno?' @'+e.lineno:'')});
+window.addEventListener('unhandledrejection',e=>{S.lastErr=String(e.reason&&e.reason.message||e.reason)});
+
+/* ---------- start ---------- */
+loadBase();buildGroups();rank();
+try{initMap()}catch(e){S.lastErr=String(e.message||e);S.geoState='nomap'}
+render();drawGroups();
+loadGeo(false);pollFeed();
+if(LS.get('ig_gps',0)===1)startGps(false);
+setInterval(()=>{drawGroups();paintHeader();if(S.sel&&!S.fixOpen)renderCard()},15000);
+setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&document.activeElement.id==='pace'))render()},30000);
+setInterval(()=>{if(!document.hidden)pollFeed()},60000);
+window.__ig={S,locate,etaAt,rank,applyEspn,parseOverpass,pickCourse,sun,suggest,hubs,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
+})();
+</script>
 </body>
 </html>
