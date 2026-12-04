@@ -46,7 +46,7 @@ main{flex:1;min-height:0;position:relative}
 .view.on{display:block}
 #v-map{overflow:hidden;padding:0}
 #map{position:absolute;inset:0;z-index:0;background:#c9d3c8;font-family:var(--fb)}
-#mapmsg{position:absolute;left:10px;top:10px;z-index:1000;max-width:calc(100% - 76px);padding:7px 11px;border-radius:10px;background:var(--panel);color:var(--ink);font-size:13px;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#mapmsg{position:absolute;left:10px;top:54px;z-index:1000;max-width:calc(100% - 76px);padding:7px 11px;border-radius:10px;background:var(--panel);color:var(--ink);font-size:13px;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 #mapmsg:empty{display:none}
 .fabs{position:absolute;right:10px;top:10px;z-index:1000;display:flex;flex-direction:column;gap:10px}
 .fab{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:var(--panel);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.35)}
@@ -180,6 +180,26 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
 .gm .x{margin:0}
 .gf{display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:10px}
 .gf input,.gf select{min-width:0;width:100%;min-height:44px;padding:0 10px;font:16px/1.2 var(--fb);border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+/* weather */
+#wxchip{position:absolute;left:10px;top:10px;z-index:1000;min-height:34px;padding:0 12px;border-radius:17px;background:var(--panel);color:var(--ink);font:600 13.5px/1.2 var(--fb);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#wxchip:empty{display:none}
+#wxchip.storm,.alert.storm{background:#b3261e;color:#fff}
+#wxchip.warn,.alert.warn{background:#8a5300;color:#fff}
+.alert{margin:12px 12px 0;padding:12px 14px;border-radius:12px;font-size:15.5px;font-weight:600;line-height:1.35}
+.alert.ok{background:var(--panel);border:1px solid var(--line);font-weight:400}
+.rad{margin:0 12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+#wxmap{position:relative;overflow:hidden;height:300px;z-index:0;background:#d5dbd6;font-family:var(--fb)}
+.radbar{display:flex;align-items:center;gap:10px;padding:8px 10px;font-size:13.5px;color:var(--mute)}
+.radbar .btn{flex:none;min-height:38px;padding:0 12px}
+.rk{position:absolute;transform:translate(-50%,-50%);padding:0 4px;border-radius:4px;background:rgba(255,255,255,.85);color:#111;font:600 10.5px/1.4 var(--fb);white-space:nowrap}
+.rc{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#c2132b;border:2px solid #fff;box-shadow:0 0 0 1px #111}
+.hrs{width:100%;border-collapse:collapse;font-size:14.5px}
+.hrs td{padding:7px 4px;border-top:1px solid var(--line)}
+.hrs tr:first-child td{border-top:0}
+.hrs td:nth-child(n+3){text-align:right;white-space:nowrap;color:var(--mute)}
+.hrs tr.th td{color:var(--red);font-weight:600}
+.sm{font-size:13px;color:var(--mute)}
+#windy iframe{display:block;width:100%;height:440px;margin-top:10px;border:0;border-radius:8px}
 </style>
 </head>
 <body>
@@ -191,6 +211,7 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
 <main>
   <section class="view on" id="v-map" aria-label="Course map">
     <div id="map"></div>
+    <button id="wxchip" data-act="wx" aria-label="Weather and radar"></button>
     <button id="mapmsg" data-act="mapmsg"></button>
     <div class="fabs">
       <button class="fab" id="fab-loc" data-act="locate" aria-label="Find me on the map"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
@@ -205,6 +226,14 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
   <section class="view" id="v-watch" aria-label="Where to watch"></section>
   <section class="view" id="v-holes" aria-label="Holes"></section>
   <section class="view" id="v-guide" aria-label="Guide for newcomers"></section>
+  <section class="view" id="v-wx" aria-label="Weather and radar">
+    <div id="wxtop"></div>
+    <div class="h">Rain radar</div>
+    <div class="rad"><div id="wxmap"></div><div class="radbar"><button class="btn alt" data-act="rad-play" id="radplay">Play last hour</button><span id="radlbl">Loading the radar picture…</span></div></div>
+    <div class="note">The red dot is the course; the rings are 10, 25 and 50 km out. Radar pictures come from RainViewer, built from weather-service radars and renewed every ten minutes. The stronger the colour, the heavier the rain. An empty picture can mean dry skies or a radar that is off the air, so read it together with the lightning map and your own ears.</div>
+    <div id="wxmid"></div>
+    <div id="wxnote"></div>
+  </section>
 </main>
 <nav>
   <button data-act="tab" data-v="map" aria-current="page">Map</button>
@@ -218,12 +247,18 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
 <script>
 (()=>{
 'use strict';
-const VERSION='1.4';
+const VERSION='1.5';
 const EVENT='401921633';
 const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
              'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
 const OFFICIAL='https://www.europeantour.com/dpworld-tour/nedbank-golf-challenge-in-honour-of-gary-player-2027/leaderboard';
-const WX='https://api.open-meteo.com/v1/forecast?latitude=-25.342&longitude=27.105&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=precipitation_probability,weather_code,uv_index&timezone=Africa%2FJohannesburg&forecast_days=1';
+const WXQ='https://api.open-meteo.com/v1/forecast?latitude=-25.342&longitude=27.105&timezone=Africa%2FJohannesburg';
+const WX=[WXQ+'&forecast_days=2&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_gusts_10m,uv_index,cape',
+          WXQ+'&forecast_days=1&current=temperature_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=precipitation_probability,weather_code,uv_index'];   // the second is the plain request, in case the fuller one is refused
+const WXUP=WXQ+'&forecast_days=1&hourly=wind_speed_700hPa,wind_direction_700hPa';   // the wind three kilometres up, which is the way storms travel
+const RADAR='https://api.rainviewer.com/public/weather-maps.json';
+const CLUB=[-25.3397,27.1067];                   // middle of the course
+const LINKS={bolt:'https://map.blitzortung.org/#8/-25.34/27.1',saws:'https://www.weathersa.co.za/',windy:'https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind=km%2Fh&zoom=8&overlay=radar&product=radar&level=surface&lat=-25.34&lon=27.107&marker=true'};
 const DAY1=Date.UTC(2026,11,2,22);              // 00:00 SAST, Thu 3 Dec 2026 (round 1)
 const PAR=[4,5,4,3,4,4,3,4,5,5,4,3,4,5,4,3,4,4]; // Gary Player CC, holes 1 to 18
 const DUR={3:12,4:15.5,5:19}, TURN=4;            // minutes per hole for a three-ball, plus a pause at the turn
@@ -323,7 +358,7 @@ const MAN=LS.get('ig_manual',null);
 const S={players:new Map(),groups:[],groupOf:new Map(),board:[],sig:'',view:'map',filter:'all',sel:null,fixOpen:false,
   feed:{t:0,ok:false,live:false,err:'',n:0,pump:MAN?MAN.t:0,pumpSrc:MAN?MAN.src:'',stale:false},manualT:MAN?MAN.t:0,geo:null,holeBy:{},geoState:'idle',
   me:null,gps:'off',gpsMsg:'',watch:null,watchT:0,fixT:0,followMe:false,wantCenter:false,pickMe:false,compass:false,hereHole:0,
-  pasteOpen:false,pasteMsg:'',wx:null,game:LS.get('ig_game',[]),gameMsg:'',howOpen:false,
+  pasteOpen:false,pasteMsg:'',wx:null,ftb:null,game:LS.get('ig_game',[]),gameMsg:'',howOpen:false,
   follow:new Set(LS.get('ig_follow',[])),paceUser:LS.get('ig_pace',null),paceAuto:null,anchors:LS.get('ig_anchors',{}),base:LS.get('ig_base','sat'),lastErr:''};
 const HOMEK=new Set(HOME.map(key));
 const isHome=p=>p.ctry?p.ctry==='South Africa':HOMEK.has(p.k);
@@ -460,11 +495,75 @@ async function pollFeed(){
   try{if(S.sig!==sigOf())buildGroups();if(ok&&S.feed.live){reconcile(tf);saveAnchors()}await pollPump()}catch(e){S.lastErr=String(e.message||e)}
   polling=false;rank();drawGroups();render();
 }
+const wxWord=c=>c==null?'':c>=96?'Thunderstorm with hail':c>=95?'Thunderstorm':c>=85?'Snow showers':c>=80?(c>=82?'Heavy showers':'Showers'):c>=71?'Snow':c>=61?(c>=65?'Heavy rain':'Rain'):c>=51?'Drizzle':c>=45?'Fog':c===3?'Overcast':c===2?'Partly cloudy':c===1?'Mostly clear':'Clear';
 async function pollWx(){
-  try{const j=await getJson(WX,12000),c=j.current||{},h=j.hourly||{},now=Date.now();let storm=null,rain=null,uv=null;
-    (h.time||[]).forEach((ts,i)=>{const t=Date.parse(ts+':00+02:00');if(isNaN(t)||t<now-36e5||t>now+5*36e5)return;const code=(h.weather_code||[])[i],pr=(h.precipitation_probability||[])[i],u=(h.uv_index||[])[i];
-      if(storm==null&&code>=95)storm=t;if(pr!=null&&(!rain||pr>rain.p))rain={p:pr,t};if(u!=null&&t<=now+36e5)uv=Math.max(uv||0,u)});
-    S.wx={t:now,temp:c.temperature_2m,code:c.weather_code,wind:c.wind_speed_10m,gust:c.wind_gusts_10m,dir:c.wind_direction_10m,storm,rain,uv};if(S.view==='watch')render()}catch(e){}
+  let j=null;for(const u of WX){try{j=await getJson(u,12000);if(j&&j.current)break;j=null}catch(e){j=null}}
+  if(!j)return;                                           // keep whatever was read before
+  const c=j.current,h=j.hourly||{},now=Date.now(),hrs=[];
+  (h.time||[]).forEach((ts,i)=>{const t=Date.parse(ts+':00+02:00');if(isNaN(t)||t<now-36e5||t>now+12*36e5)return;const g=k=>h[k]?h[k][i]:null;
+    hrs.push({t,code:g('weather_code'),pp:g('precipitation_probability'),mm:g('precipitation'),gust:g('wind_gusts_10m'),uv:g('uv_index'),cape:g('cape'),temp:g('temperature_2m')})});
+  S.wx={t:now,temp:c.temperature_2m,feels:c.apparent_temperature,hum:c.relative_humidity_2m,code:c.weather_code,wind:c.wind_speed_10m,gust:c.wind_gusts_10m,dir:c.wind_direction_10m,hrs,up:S.wx?S.wx.up:null};
+  paintWx();if(S.view==='watch'||S.view==='wx')render();
+  try{const k=await getJson(WXUP,12000),hh=k.hourly||{},i=(hh.time||[]).findIndex(ts=>Math.abs(Date.parse(ts+':00+02:00')-Date.now())<=18e5);
+    if(i>=0&&hh.wind_speed_700hPa&&hh.wind_speed_700hPa[i]!=null&&hh.wind_direction_700hPa){S.wx.up={spd:hh.wind_speed_700hPa[i],dir:hh.wind_direction_700hPa[i]};if(S.view==='wx')render()}}catch(e){}
+}
+function wxOut(now){                                       // what the forecast says about storms, as one line and a level
+  const w=S.wx;if(!w||w.temp==null||now-w.t>3*36e5)return null;
+  const hrs=w.hrs.filter(h=>h.t>now-36e5&&h.t<=now+6*36e5),cur=hrs.filter(h=>h.t<=now).pop()||hrs[0],th=hrs.find(h=>h.code>=95),uv=cur&&cur.uv!=null?cur.uv:null;
+  const wet=hrs.filter(h=>h.t<=now+3*36e5&&h.pp!=null).sort((a,b)=>b.pp-a.pp)[0],unstable=hrs.some(h=>h.cape!=null&&h.cape>=1200&&h.pp!=null&&h.pp>=35);
+  if((w.code>=95&&now-w.t<45*6e4)||(th&&th.t<=now))return {lvl:'storm',chip:'storms forecast now',head:'Thunderstorms are in the forecast for this hour.',uv};
+  if(th){const m=Math.round((th.t-now)/6e4);return {lvl:m<=90?'storm':'warn',chip:'storms from '+hhmm(th.t),head:'Thunderstorms are forecast from about '+hhmm(th.t)+', '+(m>=60?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):m+' min')+' from now.',uv}}
+  if(unstable)return {lvl:'warn',chip:'storms possible',head:'No storm is forecast outright, but the air is unstable and showers are likely, so one could build.',uv};
+  if(wet&&wet.pp>=50)return {lvl:'',chip:'rain '+wet.pp+'% at '+hhmm(wet.t),head:'Rain is '+wet.pp+'% likely around '+hhmm(wet.t)+'. No thunderstorms in the forecast for the next six hours.',uv};
+  return {lvl:'',chip:'no storms forecast',head:'No thunderstorms in the forecast for the next six hours.',uv}}
+function paintWx(){const el=$('#wxchip');if(!el)return;const o=wxOut(Date.now());if(!o){el.textContent='';return}el.className=o.lvl;el.textContent=Math.round(S.wx.temp)+'° · '+o.chip}
+let rmap=null,rFrames=[],rTimer=0,rT=0;
+const radLbl=t=>{const e=$('#radlbl');if(e)e.textContent=t};
+function initRadar(){                                      // a second, regional map: the course in the middle, rings at 10, 25 and 50 km
+  if(rmap||!window.L)return;
+  rmap=L.map('wxmap',{zoomSnap:.5,minZoom:5,maxZoom:11,dragging:false,touchZoom:'center',scrollWheelZoom:false,doubleClickZoom:'center'});
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(rmap);
+  rmap.setView(CLUB,8);
+  for(const km of [10,25,50]){L.circle(CLUB,{radius:km*1000,color:'#1b1b1b',weight:1.3,opacity:.75,fill:false,dashArray:'4 5',interactive:false}).addTo(rmap);
+    L.marker([CLUB[0]+km/111.32,CLUB[1]],{icon:icon('<div class="rk">'+km+' km</div>'),interactive:false}).addTo(rmap)}
+  L.marker(CLUB,{icon:icon('<div class="rc"></div>'),interactive:false}).addTo(rmap);
+}
+function showFrame(i){rFrames.forEach((f,k)=>f.layer.setOpacity(k===i?.75:0));const f=rFrames[i];if(!f)return;const age=Math.max(0,Math.round((Date.now()-f.t)/6e4));
+  radLbl(hhmm(f.t)+(i===rFrames.length-1?' · latest picture, '+age+' min old'+(age>25?'; the radar feed is behind':''):''))}
+function stopRadar(){if(rTimer){clearInterval(rTimer);rTimer=0}const b=$('#radplay');if(b)b.textContent='Play last hour'}
+function playRadar(){if(rTimer){stopRadar();showFrame(rFrames.length-1);return}if(rFrames.length<2)return;let i=0;showFrame(0);$('#radplay').textContent='Stop';
+  rTimer=setInterval(()=>{i=(i+1)%(rFrames.length+3);showFrame(Math.min(i,rFrames.length-1))},550)}
+async function openRadar(){
+  initRadar();if(!rmap){radLbl('The map library did not load, so there is no radar picture.');return}
+  rmap.invalidateSize();const now=Date.now();
+  if(rFrames.length&&now-rT<24e4){if(!rTimer)showFrame(rFrames.length-1);return}
+  if(now-rT<2e4)return;rT=now;                             // one request at a time
+  let j=null;try{j=await getJson(RADAR,12000)}catch(e){}
+  const past=j&&j.radar&&Array.isArray(j.radar.past)?j.radar.past.filter(f=>f&&f.path&&f.time):[];
+  if(!j||!j.host||!past.length){rT=Date.now()-21e4;if(!rFrames.length)radLbl('The radar feed did not answer. Use the lightning map below.');return}
+  stopRadar();rFrames.forEach(f=>rmap.removeLayer(f.layer));
+  rFrames=past.slice(-7).map(f=>({t:f.time*1000,layer:L.tileLayer(j.host+f.path+'/256/{z}/{x}/{y}/2/1_1.png',{opacity:0,maxNativeZoom:7,maxZoom:11,zIndex:10,attribution:'Radar &copy; RainViewer'}).addTo(rmap)}));
+  showFrame(rFrames.length-1);
+}
+function renderWx(){
+  const now=Date.now(),w=S.wx,o=wxOut(now);let h='';
+  if(!o)h='<div class="note">The forecast has not loaded yet. It needs a data connection, and this page tries again every few minutes.</div>';
+  else{h='<div class="alert '+(o.lvl||'ok')+'">'+o.head+'</div><div class="h">Now</div><div class="box"><p><b>'+Math.round(w.temp)+'°</b>'+(w.feels!=null&&Math.abs(w.feels-w.temp)>=2?', feels like '+Math.round(w.feels)+'°':'')+', '+wxWord(w.code).toLowerCase()+
+      (w.wind!=null?'. Wind '+Math.round(w.wind)+' km/h from the '+WORD[compass(w.dir||0)]+(w.gust>w.wind+12?', gusting '+Math.round(w.gust):''):'')+'.'+(o.uv!=null?' UV '+Math.round(o.uv)+(o.uv>=11?', extreme':o.uv>=8?', very high':o.uv>=6?', high':'')+'.':'')+'</p>'+
+      (w.up&&w.up.spd>=8?'<p>The wind three kilometres up is from the '+WORD[compass(w.up.dir)]+' at about '+Math.round(w.up.spd/5)*5+' km/h. Storms usually travel with it, so watch the '+WORD[compass(w.up.dir)]+' side of the radar and of the sky.</p>':'')+
+      '<p class="sm">Forecast from Open-Meteo, read at '+hhmm(w.t)+'. A forecast is a model: the radar, the sky and the siren come first.</p></div>'}
+  $('#wxtop').innerHTML=h;h='';
+  const rows=o?w.hrs.filter(x=>x.t>now-36e5&&x.t<=now+8*36e5):[];
+  if(rows.length){h+='<div class="h">Next hours</div><div class="box"><table class="hrs">';
+    for(const x of rows)h+='<tr'+(x.code>=95?' class="th"':'')+'><td>'+(x.t<=now?'Now':hhmm(x.t))+'</td><td>'+wxWord(x.code)+'</td><td>'+(x.pp==null?'':x.pp+'%')+'</td><td>'+(x.gust==null?'':Math.round(x.gust)+' km/h')+'</td></tr>';
+    h+='</table><p class="sm">Chance of rain'+(rows[0].gust==null?'':', then the strongest gust,')+' in each hour.</p></div>'}
+  const f=S.ftb;h+='<div class="h">How far is the lightning?</div><div class="box">';
+  if(f&&!f.s)h+='<p><b>Counting.</b> Tap the moment you hear the thunder.</p><div class="btns"><button class="btn" data-act="ftb-bang">I hear the thunder</button><button class="btn alt" data-act="ftb-clear">Cancel</button></div>';
+  else{h+=f?'<p><b>About '+(f.s<4.5?'1 km or less':Math.round(f.s/3)+' km away')+'</b>, from a gap of '+Math.round(f.s)+' seconds. '+(f.s<30?'That is close enough to strike where you are. Take shelter now.':f.s<45?'That is close. Be ready to move, and time the next one: a shorter gap means it is coming your way.':'Time the next one too: a shorter gap means it is coming your way.')+'</p>':'<p>Sound takes about three seconds to cover a kilometre. Tap when you see a flash, then again when its thunder arrives.</p>';
+    h+='<div class="btns"><button class="btn" data-act="ftb-flash">I saw a flash</button></div>'}
+  $('#wxmid').innerHTML=h+'</div>';
+  const n=$('#wxnote');if(!n.firstChild)n.innerHTML='<div class="h">Lightning, live</div><div class="box"><p>Radar shows rain. A lightning map shows the strikes themselves as they happen, which is the earliest sign of a storm heading your way.</p><div class="btns"><a class="btn" href="'+LINKS.bolt+'" target="_blank" rel="noopener">Live lightning map</a><a class="btn alt" href="'+LINKS.saws+'" target="_blank" rel="noopener">SA Weather Service</a></div><div class="btns"><button class="btn alt" data-act="windy">Load Windy radar and lightning here</button></div><div id="windy"></div></div>'+
+    '<div class="h">If a storm comes</div><div class="box"><p><b>The siren means go.</b> One long blast stops play at once. Clear the course and follow the marshals.</p><p><b>Good shelter:</b> a proper building, or a car with a hard roof.</p><p><b>Poor shelter:</b> trees, umbrellas, tents, grandstands and anything metal, fences and scaffolding included.</p><p><b>Wait 30 minutes</b> after the last thunder before you head back out.</p></div>';
 }
 function windOn(H){const w=S.wx;if(!w||w.wind==null||w.wind<10||w.dir==null)return '';const rel=((w.dir-bearing(H.tee,H.green))%360+360)%360;
   return 'Wind '+Math.round(w.wind)+' km/h from the '+WORD[compass(w.dir)]+': this hole plays '+(rel<45||rel>315?'into it, so longer':rel>135&&rel<225?'downwind, so shorter':rel<=135?'with it blowing from the right':'with it blowing from the left')+'.'}
@@ -718,9 +817,8 @@ function renderWatch(){
   else{h+=S.gps==='denied'?'<p><b>Safari is refusing location for this page.</b> In iPhone Settings open Privacy &amp; Security, Location Services, Safari Websites and choose While Using the App. Then open Settings, Apps, Safari, Location and choose Ask. Come back, reload, tap Use my GPS and choose Allow.</p>':S.gps==='none'?'<p>This browser has no location service.</p>':S.gps==='error'?'<p>No position yet ('+esc(S.gpsMsg)+'). Step into the open and try again.</p>':'<p>Turn on GPS and this tab plans your next move.</p>';
     h+='<div class="btns"><button class="btn" data-act="locate">Use my GPS</button><button class="btn alt" data-act="pick">Set my spot by hand</button></div>'}
   h+='</div>';
-  const x=S.wx;
-  if(x&&x.temp!=null){h+='<div class="h">Conditions</div><div class="box"><p><b>'+Math.round(x.temp)+'°</b>'+(x.wind!=null?', wind '+Math.round(x.wind)+' km/h from the '+WORD[compass(x.dir||0)]+(x.gust>x.wind+12?' with gusts of '+Math.round(x.gust):''):'')+(x.uv!=null?', UV '+Math.round(x.uv)+(x.uv>=11?' (extreme)':x.uv>=8?' (very high)':x.uv>=6?' (high)':''):'')+'.</p>'+
-    (x.storm?'<p><b>Thunderstorms are forecast from about '+hhmm(x.storm)+'.</b> A siren stops play for lightning; when you hear it, leave the open course and follow the marshals.</p>':x.rain&&x.rain.p>=40?'<p>Rain is '+x.rain.p+'% likely around '+hhmm(x.rain.t)+'.</p>':'')+'</div>'}
+  const x=S.wx,xo=wxOut(now);
+  h+='<div class="h">Weather</div><div class="box">'+(xo?'<p><b>'+Math.round(x.temp)+'°</b>'+(x.wind!=null?', wind '+Math.round(x.wind)+' km/h from the '+WORD[compass(x.dir||0)]+(x.gust>x.wind+12?' with gusts of '+Math.round(x.gust):''):'')+(xo.uv!=null?', UV '+Math.round(xo.uv)+(xo.uv>=11?' (extreme)':xo.uv>=8?' (very high)':xo.uv>=6?' (high)':''):'')+'.</p><p>'+(xo.lvl?'<b>'+xo.head+'</b>':xo.head)+'</p>':'<p>The forecast has not loaded yet.</p>')+'<div class="btns"><button class="btn" data-act="wx">Radar and storm watch</button></div></div>';
   if(on){
     const sp=w.type==='hole'?{h:w.h,kind:'green',ll:w.ll}:w,ar=arrivals(sp.h,sp.kind,now).slice(0,4);
     h+='<div class="h">Your next move</div><div class="plan" data-act="hole" data-n="'+sp.h+'"><h3>Stay put: '+spotName(sp)+(w.type==='near'||w.type==='hole'?', '+mins(walkMin(me,sp.ll))+' away':'')+'</h3>'+(ar.length?'<ol>'+ar.map(a=>'<li><b>'+(a.here?'Now':hhmm(a.tA))+'</b><span>'+esc(names(a.g))+star(a.g)+'</span></li>').join('')+'</ol>':'<p>No more groups come through here today; '+elsewhere(me,now)+'.</p>')+'</div>';
@@ -786,8 +884,8 @@ function renderCard(){
 }
 function openGroup(id,jump){if(!id)return;S.sel={t:'g',id};S.fixOpen=false;if(jump)show('map');const g=S.groups.find(x=>x.id===id);if(g&&jump){const pr=locate(g,Date.now());if(pr.state==='on')focus(groupLL(g,pr),16.5)}renderCard();drawGroups()}
 function openHole(n,jump){S.sel={t:'h',n};S.fixOpen=false;if(jump){show('map');const H=S.holeBy[n];if(H)focus(H.green,16.5)}renderCard();drawGroups()}
-function show(v){if(v!==S.view){S.pasteOpen=false;S.pasteMsg=''}S.view=v;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v?'page':'false'));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),60);render(true)}
-function render(force){try{paintHeader();paintMsg();paintHere();if(S.view==='board')renderBoard(force);else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles();else if(S.view==='guide')renderGuide(force)}catch(e){S.lastErr=String(e&&e.message||e)}}
+function show(v){if(v!==S.view){S.pasteOpen=false;S.pasteMsg=''}S.view=v;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v||(v==='wx'&&b.dataset.v==='watch')?'page':'false'));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),60);if(v==='wx')setTimeout(openRadar,80);else stopRadar();render(true)}
+function render(force){try{paintHeader();paintMsg();paintHere();paintWx();if(S.view==='board')renderBoard(force);else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles();else if(S.view==='guide')renderGuide(force);else if(S.view==='wx')renderWx()}catch(e){S.lastErr=String(e&&e.message||e)}}
 let softT=0;function softRender(){const n=Date.now();if(n-softT<4000||S.view!=='watch')return;softT=n;if(document.activeElement&&document.activeElement.id==='pace')return;render()}
 function doImport(text){const r=importScores(text||'');S.pasteMsg=r.msg;if(r.ok)S.pasteOpen=false;drawGroups();paintHeader();paintHere();renderBoard(true)}
 
@@ -821,6 +919,12 @@ document.addEventListener('click',e=>{
   else if(a==='game-share'){const url=location.href.split('#')[0]+'#g='+encodeURIComponent(S.game.map(e=>e.n+'~'+e.k).join('|'));
     if(navigator.share)navigator.share({title:'Pick-a-player contest',text:'Our contest at the Nedbank Golf Challenge',url}).catch(()=>{});
     else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>{S.gameMsg='Contest link copied.';renderGuide(true)},()=>{})}
+  else if(a==='wx')show('wx');
+  else if(a==='rad-play')playRadar();
+  else if(a==='ftb-flash'){S.ftb={t0:Date.now()};renderWx()}
+  else if(a==='ftb-bang'){if(S.ftb)S.ftb.s=(Date.now()-S.ftb.t0)/1000;renderWx()}
+  else if(a==='ftb-clear'){S.ftb=null;renderWx()}
+  else if(a==='windy'){const w=$('#windy');if(w&&!w.firstChild){w.innerHTML='<iframe src="'+LINKS.windy+'" title="Windy radar and lightning" referrerpolicy="no-referrer" allowfullscreen></iframe>';el.hidden=true}}
   else if(a==='share'){const url=location.href.split('#')[0],done=m=>{S.shareMsg=m;if(S.view==='guide')renderGuide(true)};
     if(navigator.share)navigator.share({title:'In Situ Golf Tracker',text:'Live map for the Nedbank Golf Challenge',url}).catch(()=>{});
     else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>done('Link copied.'),()=>done(url));else done(url)}
@@ -828,7 +932,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{if(e.target.id==='pace'){S.paceUser=clamp(parseFloat(e.target.value)||1,.75,1.5);drawGroups()}});
 document.addEventListener('change',e=>{if(e.target.id==='pace'){LS.set('ig_pace',S.paceUser);render()}});
 document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='how')S.howOpen=e.target.open},true);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(S.watch!=null)openWatch();if(Date.now()-S.feed.t>3e4)pollFeed();drawGroups();render()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(S.watch!=null)openWatch();if(Date.now()-S.feed.t>3e4)pollFeed();if(!S.wx||Date.now()-S.wx.t>6e5)pollWx();drawGroups();render()}});
 window.addEventListener('pageshow',()=>{if(S.watch!=null)openWatch()});
 window.addEventListener('error',e=>{S.lastErr=(e.message||'error')+(e.lineno?' @'+e.lineno:'')});
 window.addEventListener('unhandledrejection',e=>{S.lastErr=String(e.reason&&e.reason.message||e.reason)});
@@ -846,12 +950,13 @@ try{initMap()}catch(e){S.lastErr=String(e.message||e);S.geoState='nomap'}
 render();drawGroups();
 loadGeo();pollFeed();pollWx();if(startView)show(startView);
 if(LS.get('ig_gps',0)===1)startGps(false);
-setInterval(()=>{drawGroups();paintHeader();paintHere();if(S.sel&&!S.fixOpen)renderCard()},15000);
+setInterval(()=>{drawGroups();paintHeader();paintHere();paintWx();if(S.sel&&!S.fixOpen)renderCard()},15000);
 setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&/^(pace|pastebox|gname|gpick)$/.test(document.activeElement.id)))render()},30000);
 setInterval(()=>{if(!document.hidden)pollFeed()},60000);
-setInterval(()=>{if(!document.hidden)pollWx()},15*6e4);
+setInterval(()=>{if(!document.hidden)pollWx()},10*6e4);
+setInterval(()=>{if(S.view==='wx'&&!document.hidden)openRadar()},6e4);
 setInterval(()=>{if(S.watch==null||document.hidden)return;if(Date.now()-Math.max(S.fixT,S.watchT)>12000)openWatch();drawMe()},5000);   // fixes dried up: reopen the watch
-window.__ig={S,locate,etaAt,rank,applyEspn,importScores,sun,hubs,chase,sweep,leaders,whereAmI,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
+window.__ig={S,wxOut,locate,etaAt,rank,applyEspn,importScores,sun,hubs,chase,sweep,leaders,whereAmI,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
 })();
 </script>
 </body>
