@@ -65,8 +65,12 @@ nav button[aria-current="page"]{color:var(--ink);border-top-color:var(--acc)}
 .gp.ld{border-color:#c2132b}
 .gp.fo{background:#ffd866;border-color:#122018}
 .gp.sel{outline:3px solid #1668e3}
+.gd{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:17px;height:17px;border-radius:50%;background:#fff;border:3px solid #122018;box-shadow:0 1px 4px rgba(0,0,0,.55)}
+.gd::after{content:"";position:absolute;inset:-13px}
+.zlow .tn{display:none}
 .hn,.tn{position:absolute;left:0;top:0;transform:translate(-50%,-50%);text-align:center;font-family:var(--fd);font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .hn{width:26px;height:26px;border-radius:50%;background:#0b4a2e;color:#fff;border:2px solid #fff;font-size:15px;line-height:22px}
+.hn.est{border-style:dashed}
 .tn{width:19px;height:19px;border-radius:4px;background:#fff;color:#122018;border:1.5px solid #122018;font-size:12px;line-height:16px}
 .me{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:20px;height:20px;border-radius:50%;background:#1668e3;border:3px solid #fff;box-shadow:0 0 0 2px rgba(22,104,227,.35),0 1px 5px rgba(0,0,0,.5)}
 .me.man{background:#e79a00;box-shadow:0 0 0 2px rgba(231,154,0,.35),0 1px 5px rgba(0,0,0,.5)}
@@ -172,14 +176,12 @@ input[type=range]{width:100%;accent-color:var(--acc);height:36px}
 <script>
 (()=>{
 'use strict';
-const VERSION='1.1';
+const VERSION='1.2';
 const EVENT='401921633';
 const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
              'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
 const OFFICIAL='https://www.europeantour.com/dpworld-tour/nedbank-golf-challenge-in-honour-of-gary-player-2027/leaderboard';
 const DAY1=Date.UTC(2026,11,2,22);              // 00:00 SAST, Thu 3 Dec 2026 (round 1)
-const BBOX='-25.375,27.07,-25.315,27.13';       // Sun City resort
-const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const PAR=[4,5,4,3,4,4,3,4,5,5,4,3,4,5,4,3,4,4]; // Gary Player CC, holes 1 to 18
 const DUR={3:12,4:15.5,5:19}, TURN=4;            // minutes per hole for a three-ball, plus a pause at the turn
 const GREEN_AT={3:.4,4:.68,5:.75};               // share of a hole's time gone when the group reaches the green
@@ -343,74 +345,33 @@ async function pollFeed(){
   polling=false;rank();drawGroups();render();
 }
 
-/* ---------- course layout from OpenStreetMap ---------- */
-function parseOverpass(j){
-  const G={holes:[],greens:[],courses:[]};
-  for(const e of (j&&j.elements)||[]){const t=e.tags||{};
-    if(t.leisure==='golf_course'){let bb=null;if(e.bounds)bb=[e.bounds.minlat,e.bounds.minlon,e.bounds.maxlat,e.bounds.maxlon];else{let pts=e.geometry||[];if(e.members)e.members.forEach(m=>{if(m.geometry)pts=pts.concat(m.geometry)});if(pts.length){const la=pts.map(p=>p.lat),lo=pts.map(p=>p.lon);bb=[Math.min(...la),Math.min(...lo),Math.max(...la),Math.max(...lo)]}}if(bb)G.courses.push({name:String(t.name||''),bb});continue}
-    if(e.type!=='way'||!Array.isArray(e.geometry)||e.geometry.length<2)continue;const pts=e.geometry.map(p=>[p.lat,p.lon]);
-    if(t.golf==='hole'){const n=parseInt(t.ref||(String(t.name||'').match(/\d+/)||[])[0],10);if(n>=1&&n<=18)G.holes.push({n,line:pts,len:lineLen(pts)})}
-    else if(t.golf==='green')G.greens.push(centroid(pts))}
-  return G;
-}
-function pickCourse(G){
-  let hs=G.holes;if(!hs.length)return [];
-  const mid=h=>h.line[h.line.length>>1],ctr=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2],inBB=(p,b)=>p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3],distinct=a=>new Set(a.map(h=>h.n)).size,cen=a=>centroid(a.map(mid));
-  const gp=G.courses.find(c=>/gary\s*player/i.test(c.name)),lost=G.courses.find(c=>/lost\s*city/i.test(c.name));
-  let sets=[hs];
-  if(hs.length-distinct(hs)>=6){                      // many hole numbers twice: two courses in view, so split into two clusters
-    let a=mid(hs.reduce((x,y)=>mid(x)[1]<mid(y)[1]?x:y)),b=mid(hs.reduce((x,y)=>mid(x)[1]>mid(y)[1]?x:y)),A=[],B=[];
-    for(let it=0;it<8;it++){A=[];B=[];for(const h of hs)(dist(mid(h),a)<dist(mid(h),b)?A:B).push(h);if(A.length)a=centroid(A.map(mid));if(B.length)b=centroid(B.map(mid))}
-    const shared=[...new Set(A.map(h=>h.n))].filter(n=>B.some(h=>h.n===n)).length;
-    if(shared>=6)sets=[A,B]}                           // the same numbers on both sides means two courses, not one course cut in half
-  let pick=sets[0];
-  if(sets.length>1){
-    if(gp)pick=sets.reduce((x,y)=>dist(cen(x),ctr(gp.bb))<=dist(cen(y),ctr(gp.bb))?x:y);
-    else if(lost)pick=sets.reduce((x,y)=>dist(cen(x),ctr(lost.bb))>=dist(cen(y),ctr(lost.bb))?x:y);
-    else pick=sets.reduce((x,y)=>cen(x)[1]>=cen(y)[1]?x:y)}   // Gary Player CC lies east of the Lost City course
-  else if(lost&&((!gp&&inBB(cen(pick),lost.bb))||(gp&&dist(cen(pick),ctr(lost.bb))<dist(cen(pick),ctr(gp.bb)))))return [];   // only the other course is mapped
-  const by={};for(const h of pick)if(!by[h.n]||h.len>by[h.n].len)by[h.n]=h;
-  const out=Object.values(by).sort((x,y)=>x.n-y.n);
-  for(const h of out){if(G.greens.length){const near=p=>Math.min(...G.greens.map(g=>dist(g,p))),p0=h.line[0],p1=h.line[h.line.length-1];if(near(p0)+15<near(p1))h.line.reverse()}
-    h.tee=h.line[0];h.green=h.line[h.line.length-1];h.len=Math.round(h.len)}
-  return out;
-}
+/* ---------- course layout ---------- */
+// Gary Player CC, tee to green for each hole. OpenStreetMap has this course's tees, fairways and greens but no hole
+// numbers, so the routing was worked out from them (each green leads to the next tee; pars and lengths match the
+// card) and checked against satellite imagery. The middle value is 1 where OpenStreetMap has no green and the flag
+// is placed at the end of the fairway instead.
+const COURSE=[
+[1,1,[[-25.34358,27.09943],[-25.34286,27.10070],[-25.34195,27.10202],[-25.34140,27.10278]]],
+[2,1,[[-25.34137,27.10311],[-25.34001,27.10442],[-25.33830,27.10507],[-25.33710,27.10553]]],
+[3,0,[[-25.33705,27.10453],[-25.33545,27.10493],[-25.33461,27.10497],[-25.33367,27.10498]]],
+[4,0,[[-25.33259,27.10545],[-25.33415,27.10637]]],
+[5,0,[[-25.33405,27.10690],[-25.33552,27.10834],[-25.33634,27.10900],[-25.33714,27.10968]]],
+[6,0,[[-25.33716,27.10880],[-25.33639,27.10769],[-25.33587,27.10707],[-25.33532,27.10644],[-25.33503,27.10593]]],
+[7,1,[[-25.33612,27.10591],[-25.33746,27.10724]]],
+[8,0,[[-25.33843,27.10708],[-25.33996,27.10587],[-25.34035,27.10563],[-25.34071,27.10539],[-25.34079,27.10511],[-25.34112,27.10467],[-25.34151,27.10421]]],
+[9,0,[[-25.34200,27.10325],[-25.34303,27.10166],[-25.34361,27.10069],[-25.34432,27.09973],[-25.34499,27.09954]]],
+[10,1,[[-25.34525,27.10010],[-25.34407,27.10155],[-25.34320,27.10319],[-25.34270,27.10436]]],
+[11,0,[[-25.34233,27.10422],[-25.34151,27.10646],[-25.34089,27.10671],[-25.33993,27.10706]]],
+[12,0,[[-25.33906,27.10711],[-25.33752,27.10792]]],
+[13,0,[[-25.33787,27.10906],[-25.33772,27.11059],[-25.33762,27.11174],[-25.33743,27.11281]]],
+[14,0,[[-25.33760,27.11402],[-25.33860,27.11213],[-25.33869,27.11080],[-25.33873,27.10947],[-25.33865,27.10890]]],
+[15,0,[[-25.33878,27.10811],[-25.34058,27.10804],[-25.34157,27.10813],[-25.34258,27.10829]]],
+[16,0,[[-25.34349,27.10778],[-25.34204,27.10688]]],
+[17,0,[[-25.34241,27.10662],[-25.34309,27.10499],[-25.34386,27.10430],[-25.34458,27.10352],[-25.34481,27.10364]]],
+[18,1,[[-25.34342,27.10390],[-25.34437,27.10230],[-25.34479,27.10190],[-25.34512,27.10153],[-25.34596,27.10182],[-25.34627,27.10199],[-25.34665,27.10202]]]
+];
 function setGeo(geo,first){S.geo=geo;S.holeBy={};geo.holes.forEach(h=>{S.holeBy[h.n]=h});S.geoState='ok';drawHoles();if(first&&!S.followMe)fitCourse();drawGroups();paintMsg();render()}
-async function loadGeo(force){
-  const c=LS.get('ig_geo',null);let had=false;
-  if(!force&&c&&Array.isArray(c.holes)&&c.holes.length){setGeo(c,true);had=true;if(Date.now()-c.t<5*864e5)return}
-  if(!had){S.geoState='loading';paintMsg()}
-  const q='[out:json][timeout:25];(nwr["golf"]('+BBOX+');nwr["leisure"="golf_course"]('+BBOX+'););out tags geom;';
-  let err=null;
-  for(const u of OVERPASS){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),28000);
-    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal});
-      if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();S.geoRaw=(j&&j.elements)||[];const G=parseOverpass(j),holes=pickCourse(G);
-      if(!holes.length){err=new Error('OpenStreetMap has no numbered holes here');break}
-      const geo={t:Date.now(),holes};LS.set('ig_geo',geo);setGeo(geo,!had);return}
-    catch(e){err=e.name==='AbortError'?new Error('timed out'):e}finally{clearTimeout(to)}}
-  if(!had){S.geoState='fail';S.geoErr=String(err&&err.message||err);paintMsg();render()}
-}
-
-function courseDump(){                                  // what OpenStreetMap holds for the resort's golf courses, compact enough to paste
-  const els=S.geoRaw||[],r5=v=>v.toFixed(5),out=[],cnt={};
-  for(const e of els){const t=e.tags||{},kind=t.golf||(t.leisure==='golf_course'?'course':'');if(!kind)continue;cnt[kind]=(cnt[kind]||0)+1;
-    if(/^(bunker|rough|cartpath|path|driving_range|out_of_bounds)$/.test(kind))continue;
-    let pts=[];if(e.type==='node')pts=[[e.lat,e.lon]];else if(Array.isArray(e.geometry))pts=e.geometry.map(q=>[q.lat,q.lon]);else if(e.members)e.members.forEach(m=>{if(m.geometry)pts=pts.concat(m.geometry.map(q=>[q.lat,q.lon]))});
-    if(!pts.length&&e.bounds)pts=[[e.bounds.minlat,e.bounds.minlon],[e.bounds.maxlat,e.bounds.maxlon]];
-    if(!pts.length)continue;
-    const tag=[t.ref||'',t.name||'',t.par||''].join('~').replace(/[|\n]/g,' ');let geo;
-    if(kind==='hole'||e.type==='node')geo=pts.map(q=>r5(q[0])+','+r5(q[1])).join(';');
-    else{const c=centroid(pts),step=Math.max(1,Math.floor(pts.length/40));let a=pts[0],b=pts[0],best=0;       // centre, then the two corners farthest apart
-      for(let i=0;i<pts.length;i+=step)for(let k=i+step;k<pts.length;k+=step){const d=dist(pts[i],pts[k]);if(d>best){best=d;a=pts[i];b=pts[k]}}
-      geo=r5(c[0])+','+r5(c[1])+';'+r5(a[0])+','+r5(a[1])+';'+r5(b[0])+','+r5(b[1])}
-    out.push(kind+'|'+e.type[0]+e.id+'|'+tag+'|'+geo)}
-  return 'IGT course data v1, '+els.length+' elements, '+JSON.stringify(cnt)+'\n'+out.join('\n');
-}
-function copyDump(){
-  const txt=courseDump(),done=ok=>{S.dump=ok?'':txt;S.copyMsg=ok?'Copied '+Math.max(1,Math.round(txt.length/1024))+' KB of course data. Paste it into the chat with Claude.':'';paintMsg();
-    if(ok)setTimeout(()=>{S.copyMsg='';paintMsg()},12000);else{show('watch');setTimeout(()=>{const t=$('#dump');if(t){t.scrollIntoView();t.focus();t.select()}},150)}};
-  try{navigator.clipboard.writeText(txt).then(()=>done(true),()=>done(false))}catch(e){done(false)}
-}
+function loadGeo(){setGeo({t:0,holes:COURSE.map(c=>({n:c[0],est:!!c[1],line:c[2],tee:c[2][0],green:c[2][c[2].length-1],len:Math.round(lineLen(c[2]))}))},true)}
 
 /* ---------- map ---------- */
 let map=null,LH=null,LG=null,meMk=null,meAcc=null;const tiles={};
@@ -424,6 +385,7 @@ function initMap(){
   LH=L.layerGroup().addTo(map);LG=L.layerGroup().addTo(map);
   map.setView([-25.342,27.098],14);
   map.on('dragstart',()=>{if(S.followMe){S.followMe=false;paintFab()}});
+  map.on('zoomend',()=>{const c=map.getContainer&&map.getContainer();if(c)c.classList.toggle('zlow',map.getZoom()<16);drawGroups()});
   map.on('click',e=>{if(S.pickMe){S.pickMe=false;setMe({lat:e.latlng.lat,lon:e.latlng.lng,acc:0,hd:null,manual:true,t:Date.now()});paintMsg();return}closeCard()});
 }
 function fitCourse(){if(!map)return;const pts=[];if(S.geo)S.geo.holes.forEach(h=>h.line.forEach(p=>pts.push(p)));if(pts.length)map.fitBounds(L.latLngBounds(pts),{padding:[26,26]});else if(S.me)map.setView([S.me.lat,S.me.lon],16)}
@@ -432,9 +394,10 @@ function drawHoles(){
   for(const h of S.geo.holes){
     L.polyline(h.line,{color:col,weight:2.5,opacity:.75,dashArray:'5 7',interactive:false}).addTo(LH);
     L.marker(h.tee,{icon:icon('<div class="tn">'+h.n+'</div>'),zIndexOffset:50}).on('click',()=>openHole(h.n)).addTo(LH);
-    L.marker(h.green,{icon:icon('<div class="hn">'+h.n+'</div>'),zIndexOffset:100}).on('click',()=>openHole(h.n)).addTo(LH)}
+    L.marker(h.green,{icon:icon('<div class="hn'+(h.est?' est':'')+'">'+h.n+'</div>'),zIndexOffset:100}).on('click',()=>openHole(h.n)).addTo(LH)}
 }
-function pill(g){const p=lead(g),fo=g.players.some(q=>S.follow.has(q.k)),ld=g.players.some(q=>q.posN&&q.posN<=3),sel=S.sel&&S.sel.t==='g'&&S.sel.id===g.id;
+function pill(g){const p=lead(g),fo=g.players.some(q=>S.follow.has(q.k)),ld=g.players.some(q=>q.posN&&q.posN<=3),sel=!!(S.sel&&S.sel.t==='g'&&S.sel.id===g.id);
+  if(map&&map.getZoom()<16.5&&!fo&&!ld&&!sel)return '<div class="gd"></div>';   // whole-course view: a dot, unless followed, leading or selected
   return '<div class="gp'+(fo?' fo':'')+(ld?' ld':'')+(sel?' sel':'')+'"><span>'+esc(p.sur)+'</span><b class="'+cls(p.tot)+'">'+fmtPar(p.tot)+'</b></div>'}
 function groupLL(g,pr){const H=S.holeBy[pr.h];return H?along(H.line,pathFrac(PAR[pr.h-1],pr.f)):null}
 function drawGroups(){
@@ -457,14 +420,11 @@ function paintHeading(){const el=meMk&&meMk.getElement&&meMk.getElement(),i=el&&
 function paintFab(){const b=$('#fab-loc');if(b)b.classList.toggle('on',S.gps==='on'&&S.followMe)}
 function paintMsg(){
   let t='';
-  if(S.copyMsg)t=S.copyMsg;
-  else if(S.pickMe)t='Tap the map where you are standing.';
+  if(S.pickMe)t='Tap the map where you are standing.';
   else if(S.geoState==='nomap')t='The map library did not load. Check your signal and reload the page.';
-  else if(S.geoState==='loading')t='Loading the hole layout…';
-  else if(S.geoState==='fail')t=S.geoRaw&&S.geoRaw.length?'OpenStreetMap has no numbered holes for this course. Tap here to copy what it does have, then paste it into the chat with Claude.':'Hole layout did not load ('+S.geoErr+'). Tap to retry.';
   else if(S.gps==='asking')t='Waiting for your position…';
   else if(S.gps==='denied')t='Location is blocked for this site. Open the Watch tab for the fix.';
-  else if(!S.feed.live&&S.groups.length)t='Group positions are estimates from tee times.';
+  else if(!S.feed.live&&S.groups.length)t='Group positions are estimates from tee times. Zoom in for names.';
   $('#mapmsg').textContent=t;
 }
 function focus(ll,z){if(!map||!ll)return;S.followMe=false;paintFab();map.setView(ll,Math.max(map.getZoom(),z||16.5))}
@@ -568,12 +528,12 @@ function renderWatch(){
       const ar=arrivals(nr.h,nr.kind,now).slice(0,5);h+='<div class="h">Stay put at '+nr.h+(nr.kind==='tee'?' tee':' green')+'</div>';
       if(!ar.length)h+='<div class="note">No more groups come through here today.</div>';
       for(const a of ar)h+='<div class="sug" data-act="group" data-id="'+a.g.id+'"><div class="w">'+(a.here?'Now':hhmm(a.tA))+'</div><div><b>'+esc(names(a.g))+'</b><span>Best placed: '+esc(lead(a.g).pos)+', '+fmtPar(lead(a.g).tot)+'</span></div></div>'}
-  }else if(!geo){h+='<div class="note">Walking times and vantage points need the hole layout, which '+(S.geoState==='loading'?'is still loading.':'has not loaded.')+'</div>'}
+  }else if(!geo){h+='<div class="note">Walking times and vantage points need the hole layout, which has not loaded.</div>'}
   if(geo){const hb=hubs(now);if(hb.length){h+='<div class="h">One spot, several holes</div>';
     for(const b of hb)h+='<div class="sug" data-act="spot" data-ll="'+b.ll[0].toFixed(6)+','+b.ll[1].toFixed(6)+'"><div class="w">'+b.spots.length+'<small>views</small></div><div><b>'+b.spots.map(q=>q.h+(q.kind==='tee'?' tee':' green')).join(' · ')+'</b><span>'+b.traffic+' group visits in the next 40 min'+(me&&nearest(me).d<=5000?'; '+mins(walkMin(me,b.ll))+' walk':'')+'</span></div></div>'}}
   const total=(S.groups[0]?S.groups[0].en[17]:279)*pace();
   h+='<div class="h">Pace of play</div><div class="box"><p>A round is taking about <b>'+Math.floor(total/60)+' h '+String(Math.round(total%60)).padStart(2,'0')+'</b>'+(S.paceUser?' (set by you).':S.paceAuto?' (measured from live scores).':' (typical for three-balls).')+' If groups show ahead of where you see them, slide right.</p><input type="range" id="pace" min="0.85" max="1.35" step="0.01" value="'+pace().toFixed(2)+'" aria-label="Pace of play"><div class="btns"><button class="btn alt" data-act="pace-auto">Reset pace</button></div><p style="margin-top:8px">Faster fix: tap a group on the map, then choose the hole you can see them on.</p></div>';
-  h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> '+(geo?S.geo.holes.length+' holes from OpenStreetMap.':S.geoState==='loading'?'loading…':'not loaded ('+esc(S.geoErr||S.geoState)+').')+'</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<div class="btns"><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a><button class="btn alt" data-act="reload-geo">Reload hole layout</button>'+(S.geoRaw&&S.geoRaw.length?'<button class="btn alt" data-act="copy-geo">Copy course data for Claude</button>':'')+'</div>'+(S.dump?'<p style="margin-top:8px"><b>Copying was blocked.</b> Select all of this text, copy it, and paste it into the chat.</p><textarea id="dump" readonly rows="5" style="width:100%;font-size:12px">'+esc(S.dump)+'</textarea>':'')+'<p style="margin-top:8px">Your position stays on this phone. Version '+VERSION+'.</p></div>';
+  h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> 18 holes worked out from OpenStreetMap\'s tees, fairways and greens. It has no greens for holes 1, 2, 7, 10 and 18, so those flags (dashed) sit at the end of the fairway.</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<div class="btns"><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a></div><p style="margin-top:8px">Your position stays on this phone. Version '+VERSION+'.</p></div>';
   $('#v-watch').innerHTML=h;
 }
 function closeCard(){if(!S.sel)return;S.sel=null;S.fixOpen=false;$('#card').hidden=true;drawGroups()}
@@ -589,7 +549,7 @@ function renderCard(){
       h+='<div class="btns"><button class="btn alt" data-act="fix">Wrong hole? Fix it</button><button class="btn alt" data-act="hole" data-n="'+pr.h+'">Hole '+pr.h+'</button></div>';
       if(S.fixOpen){h+='<div class="fix">';for(let n=1;n<=18;n++)h+='<button data-act="fixhole" data-n="'+n+'">'+n+'</button>';h+='</div><p class="cm">Pick the hole you can see them on. The other groups shift to match that pace.</p>'}}
   }else{const n=S.sel.n,H=S.holeBy[n],ar=arrivals(n,'green',now),here=ar.filter(a=>a.here),next=ar.filter(a=>!a.here).slice(0,4);
-    h+='<div class="ch"><h2>Hole '+n+'<small>Par '+PAR[n-1]+(H?', about '+H.len+' m':'')+'</small></h2><button class="x" data-act="close" aria-label="Close">×</button></div>';
+    h+='<div class="ch"><h2>Hole '+n+'<small>Par '+PAR[n-1]+(H?', about '+H.len+' m':'')+(H&&H.est?'; green position estimated':'')+'</small></h2><button class="x" data-act="close" aria-label="Close">×</button></div>';
     h+='<p class="cm">'+(here.length?'On the green now: <b>'+here.map(a=>esc(names(a.g))).join('; ')+'</b>.':'Nobody on the green right now.')+'</p>';
     if(next.length){h+='<ul class="arr">';for(const a of next)h+='<li data-act="group" data-id="'+a.g.id+'"><b>'+hhmm(a.tA)+'</b><span>'+esc(names(a.g))+'</span></li>';h+='</ul>'}else if(!here.length)h+='<p class="cm">No more groups are due here today.</p>';
     if(H){if(me){const d=dist(me,H.green);if(d<=5000)h+='<p class="cm">From you: green <b>'+metres(d)+'</b> '+compass(bearing(me,H.green))+', about '+mins(walkMin(me,H.green))+'; tee '+metres(dist(me,H.tee))+' '+compass(bearing(me,H.tee))+'.</p>'}
@@ -620,9 +580,7 @@ document.addEventListener('click',e=>{
   else if(a==='fit'){S.followMe=false;paintFab();fitCourse()}
   else if(a==='layers'){if(!map)return;map.removeLayer(tiles[S.base]);S.base=S.base==='sat'?'osm':'sat';tiles[S.base].addTo(map);LS.set('ig_base',S.base);drawHoles()}
   else if(a==='pace-auto'){S.paceUser=null;LS.set('ig_pace',null);S.anchors={};LS.set('ig_anchors',{});buildGroups();if(S.feed.live)reconcile(S.feed.t);drawGroups();render()}
-  else if(a==='reload-geo')loadGeo(true);
-  else if(a==='mapmsg'){if(S.geoState==='fail'&&S.geoRaw&&S.geoRaw.length)copyDump();else if(S.geoState==='fail')loadGeo(true);else if(S.gps==='denied')show('watch')}
-  else if(a==='copy-geo')copyDump();
+  else if(a==='mapmsg'){if(S.gps==='denied')show('watch')}
 });
 document.addEventListener('input',e=>{if(e.target.id==='pace'){S.paceUser=clamp(parseFloat(e.target.value)||1,.75,1.5);drawGroups()}});
 document.addEventListener('change',e=>{if(e.target.id==='pace'){LS.set('ig_pace',S.paceUser);render()}});
@@ -634,12 +592,12 @@ window.addEventListener('unhandledrejection',e=>{S.lastErr=String(e.reason&&e.re
 loadBase();buildGroups();rank();
 try{initMap()}catch(e){S.lastErr=String(e.message||e);S.geoState='nomap'}
 render();drawGroups();
-loadGeo(false);pollFeed();
+loadGeo();pollFeed();
 if(LS.get('ig_gps',0)===1)startGps(false);
 setInterval(()=>{drawGroups();paintHeader();if(S.sel&&!S.fixOpen)renderCard()},15000);
 setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&document.activeElement.id==='pace'))render()},30000);
 setInterval(()=>{if(!document.hidden)pollFeed()},60000);
-window.__ig={S,locate,etaAt,rank,applyEspn,parseOverpass,pickCourse,sun,suggest,hubs,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
+window.__ig={S,locate,etaAt,rank,applyEspn,sun,suggest,hubs,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
 })();
 </script>
 </body>
