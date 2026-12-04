@@ -200,6 +200,21 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
 .hrs tr.th td{color:var(--red);font-weight:600}
 .sm{font-size:13px;color:var(--mute)}
 #windy iframe{display:block;width:100%;height:440px;margin-top:10px;border:0;border-radius:8px}
+.alert p{margin:8px 0 0;font-weight:400;font-size:13.5px}
+.alert .btns{align-items:center}
+.alert .btn{background:#fff;color:#111}
+.lnk{padding:6px 0;font-size:13.5px;text-decoration:underline;color:inherit}
+input[type=time]{min-height:44px;padding:0 10px;font:16px/1.2 var(--fb);border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.v-alert{margin-bottom:0}
+.bg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.bc{display:flex;align-items:center;justify-content:center;aspect-ratio:1;padding:3px;border-radius:8px;background:var(--chip);color:var(--ink);font:500 12px/1.2 var(--fb);text-align:center;overflow:hidden;overflow-wrap:break-word}
+.bc.on{background:var(--acc);color:#fff}
+.bc.won{background:var(--gold);color:#111}
+.win{font-weight:700;color:var(--acc)}
+.qz{display:grid;gap:8px;margin:10px 0}
+.qo{min-height:46px;padding:8px 12px;border-radius:10px;background:var(--chip);color:var(--ink);font:500 15px/1.25 var(--fb);text-align:left}
+.qo.ok{background:var(--acc);color:#fff}
+.qo.no{background:#b3261e;color:#fff}
 </style>
 </head>
 <body>
@@ -247,7 +262,7 @@ textarea{display:block;width:100%;font:16px/1.3 var(--fb);border:1px solid var(-
 <script>
 (()=>{
 'use strict';
-const VERSION='1.5.1';
+const VERSION='1.6';
 const EVENT='401921633';
 const FEEDS=['https://site.web.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT,
              'https://site.api.espn.com/apis/site/v2/sports/golf/leaderboard?league=eur&event='+EVENT];
@@ -358,9 +373,18 @@ const MAN=LS.get('ig_manual',null);
 const S={players:new Map(),groups:[],groupOf:new Map(),board:[],sig:'',view:'map',filter:'all',sel:null,fixOpen:false,
   feed:{t:0,ok:false,live:false,err:'',n:0,pump:MAN?MAN.t:0,pumpSrc:MAN?MAN.src:'',stale:false},manualT:MAN?MAN.t:0,geo:null,holeBy:{},geoState:'idle',
   me:null,gps:'off',gpsMsg:'',watch:null,watchT:0,fixT:0,followMe:false,wantCenter:false,pickMe:false,compass:false,hereHole:0,
-  pasteOpen:false,pasteMsg:'',wx:null,ftb:null,game:LS.get('ig_game',[]),gameMsg:'',howOpen:false,
+  pasteOpen:false,pasteMsg:'',wx:null,ftb:null,stops:[],gtab:LS.get('ig_gtab','basics'),bingo:LS.get('ig_bingo',null),bingoAsk:false,quiz:null,game:LS.get('ig_game',[]),gameMsg:'',howOpen:false,
   follow:new Set(LS.get('ig_follow',[])),paceUser:LS.get('ig_pace',null),paceAuto:null,anchors:LS.get('ig_anchors',{}),base:LS.get('ig_base','sat'),lastErr:''};
 const HOMEK=new Set(HOME.map(key));
+// Stoppages of play (lightning). The groups' clock stands still while one is in force, and everything shifts by its length afterwards.
+const DAYKEY=new Date(Date.now()+72e5).toISOString().slice(0,10);                      // today's date in South Africa
+{const st=LS.get('ig_stops',null);if(st&&st.day===DAYKEY&&Array.isArray(st.list))S.stops=st.list}
+const active=()=>{const x=S.stops[S.stops.length-1];return x&&x.b==null?x:null};      // the stoppage in force, if any
+const saveStops=()=>LS.set('ig_stops',{day:DAYKEY,list:S.stops});
+const lag=()=>{const x=active();return x?Math.max(0,Date.now()-x.a):0};               // how long play has been stopped so far
+const eff=t=>{const x=active();return x?Math.max(Math.min(t,x.a),t-lag()):t};         // the playing clock: frozen during a stoppage; later times assume a restart now
+const delay=t=>S.stops.reduce((s,x)=>s+(x.b!=null&&(t==null||x.b<=t)?x.b-x.a:0),0);   // stoppages over and done (before t)
+const after=t=>S.stops.reduce((s,x)=>s+(x.b!=null&&x.b>t?x.b-Math.max(x.a,t):0),0);  // stoppage time that came after t
 const isHome=p=>p.ctry?p.ctry==='South Africa':HOMEK.has(p.k);
 const pace=()=>S.paceUser||S.paceAuto||.95;       // on the ground the field ran a little ahead of the textbook pace
 const round=()=>clamp(Math.floor((Date.now()-DAY1)/864e5)+1,1,4);
@@ -382,7 +406,7 @@ function buildGroups(){
   S.groups=[...m.values()].sort((a,b)=>a.time-b.time||a.start-b.start);S.groupOf=new Map();
   for(const g of S.groups){g.seq=[];for(let i=0;i<18;i++)g.seq.push((g.start-1+i)%18+1);
     g.st=[];g.en=[];let c=0;g.seq.forEach((h,i)=>{if(i===9)c+=TURN;g.st.push(c);c+=DUR[PAR[h-1]];g.en.push(c)});
-    const a=S.anchors[g.id];g.anchor=a&&a.t>=g.time?{t:a.t,m:a.m}:{t:g.time,m:0};g.cap=null;g.capT=0;g.lastThru=null;
+    const a=S.anchors[g.id];g.anchor=a&&a.t>=g.time?{t:a.t,m:a.m}:{t:g.time+delay(),m:0};g.cap=null;g.capT=0;g.lastThru=null;
     g.players.forEach(p=>S.groupOf.set(p.k,g))}
   S.sig=sigOf();
 }
@@ -398,27 +422,31 @@ function rank(){
 }
 
 /* ---------- where is a group ---------- */
-function mNow(g,t){let m=g.anchor.m+(t-g.anchor.t)/6e4/pace();if(g.cap!=null&&t-g.capT<36e4)m=Math.min(m,g.cap);return m}
+function mNow(g,t){t=eff(t);let m=g.anchor.m+(t-g.anchor.t)/6e4/pace();if(g.cap!=null&&t-g.capT<36e4)m=Math.min(m,g.cap);return m}
 function locate(g,t){const m=mNow(g,t);if(m<0)return {state:'pre'};if(m>=g.en[17])return {state:'done'};let i=0;while(m>=g.en[i])i++;const f=m<g.st[i]?0:(m-g.st[i])/(g.en[i]-g.st[i]),P=PAR[g.seq[i]-1];return {state:'on',i,h:g.seq[i],f,part:f<.13?'tee':f>=GREEN_AT[P]?'green':'fairway'}}
-const etaAt=(g,m)=>g.anchor.t+(m-g.anchor.m)*pace()*6e4;
+const etaAt=(g,m)=>g.anchor.t+(m-g.anchor.m)*pace()*6e4+lag();
 function spotTimes(g,h,kind){const i=g.seq.indexOf(h),d=g.en[i]-g.st[i],P=PAR[h-1];return kind==='tee'?[etaAt(g,g.st[i]),etaAt(g,g.st[i]+.12*d+1)]:[etaAt(g,g.st[i]+GREEN_AT[P]*d),etaAt(g,g.en[i])]}
 function arrivals(h,kind,now){const out=[];for(const g of S.groups){const t=spotTimes(g,h,kind);if(t[1]<now)continue;out.push({g,h,kind,tA:t[0],tL:t[1],here:t[0]<=now})}return out.sort((a,b)=>a.tA-b.tA)}
 function reconcile(tf){                                   // pin the pace model to holes completed, when scores have them
-  const rd=[];
+  const te=eff(tf),D=delay(te),ts=te+after(te),rd=[];     // te: the playing clock at the reading; ts: that moment on today's timeline, with later stoppages added
   for(const g of S.groups){let thr=-1;for(const p of g.players)if(p.liveThru!=null)thr=Math.max(thr,p.liveThru);if(thr<0)continue;
-    if(thr===0&&(tf<g.time||tf-g.time>25*6e4))continue;   // no reading for this group yet
+    if(thr===0&&(te-D<g.time||te-D-g.time>25*6e4))continue;   // no reading for this group yet
     rd.push([g,thr])}
-  const obs=rd.filter(x=>x[1]>=2&&x[1]<=17).map(x=>((tf-x[0].time)/6e4)/((x[0].en[x[1]-1]+x[0].en[x[1]])/2)).sort((a,b)=>a-b);
+  const obs=rd.filter(x=>x[1]>=2&&x[1]<=17).map(x=>((te-D-x[0].time)/6e4)/((x[0].en[x[1]-1]+x[0].en[x[1]])/2)).sort((a,b)=>a-b);
   if(obs.length>=3)S.paceAuto=clamp(obs[obs.length>>1],.75,1.5);   // set the pace first, then pin each group with it
   for(const x of rd){const g=x[0],thr=x[1];
-    if(thr>=18){g.anchor={t:tf,m:g.en[17]+1};g.cap=null;continue}
-    const lo=thr===0?0:g.en[thr-1],hi=g.en[thr],m=g.anchor.m+(tf-g.anchor.t)/6e4/pace();
-    if(g.lastThru!=null&&thr>g.lastThru)g.anchor={t:tf,m:lo+.3};else if(m<lo)g.anchor={t:tf,m:lo+.5};else if(m>=hi)g.anchor={t:tf,m:hi-1};
-    g.cap=hi-.3;g.capT=tf;g.lastThru=thr}
+    if(thr>=18){g.anchor={t:ts,m:g.en[17]+1};g.cap=null;continue}
+    const lo=thr===0?0:g.en[thr-1],hi=g.en[thr],m=g.anchor.m+(ts-g.anchor.t)/6e4/pace();
+    if(g.lastThru!=null&&thr>g.lastThru)g.anchor={t:ts,m:lo+.3};else if(m<lo)g.anchor={t:ts,m:lo+.5};else if(m>=hi)g.anchor={t:ts,m:hi-1};
+    g.cap=hi-.3;g.capT=ts;g.lastThru=thr}
 }
-function setGroupHole(g,h){const i=g.seq.indexOf(h),t=Date.now(),m=g.st[i]+.4*(g.en[i]-g.st[i]);
-  if(i>=3&&t>g.time){const k=((t-g.time)/6e4)/m;if(k>=.85&&k<=1.3){S.paceUser=k;LS.set('ig_pace',k)}}   // a believable pace moves every group; an outlier moves only this one
+function setGroupHole(g,h){const i=g.seq.indexOf(h),t=eff(Date.now()),el=t-delay(t)-g.time,m=g.st[i]+.4*(g.en[i]-g.st[i]);
+  if(i>=3&&el>0){const k=(el/6e4)/m;if(k>=.85&&k<=1.3){S.paceUser=k;LS.set('ig_pace',k)}}   // a believable pace moves every group; an outlier moves only this one
   g.anchor={t,m};g.cap=null;saveAnchors()}
+function stopPlay(t){if(active())return;const last=S.stops[S.stops.length-1],x={a:Math.max(t,last?last.b:0),b:null};S.stops.push(x);saveStops();
+  for(const g of S.groups)if(g.anchor.t>x.a){g.anchor.t=x.a;g.capT=Math.min(g.capT,x.a)}   // a reading taken after play stopped shows where the group stopped
+  const tr=S.feed.live?S.feed.t:S.manualT;if(tr>x.a)reconcile(tr);saveAnchors()}
+function restartPlay(t){const x=active();if(!x)return;x.b=Math.max(t,x.a);const d=x.b-x.a;for(const g of S.groups){g.anchor.t+=d;g.capT+=d}saveAnchors();saveStops()}
 const lead=g=>{const f=g.players.filter(p=>S.follow.has(p.k)),pool=f.length?f:g.players;return pool.reduce((a,b)=>(b.posN||999)<(a.posN||999)?b:a)};
 const names=g=>g.players.slice().sort((a,b)=>(a.posN||999)-(b.posN||999)).map(p=>p.sur).join(', ');
 const starred=g=>g.players.filter(p=>S.follow.has(p.k));
@@ -515,9 +543,9 @@ function wxOut(now){                                       // what the forecast 
   if(!hrs.length)return {lvl:'',chip:wxWord(w.code).toLowerCase()||'no outlook yet',head:'The hour-by-hour forecast did not load, so there is no storm outlook yet.',uv};   // never an all-clear without the hours behind it
   if(th){const m=Math.round((th.t-now)/6e4);return {lvl:m<=90?'storm':'warn',chip:'storms from '+hhmm(th.t),head:'Thunderstorms are forecast from about '+hhmm(th.t)+', '+(m>=60?Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''):m+' min')+' from now.',uv}}
   if(unstable)return {lvl:'warn',chip:'storms possible',head:'Storms are possible this afternoon: the air is unstable and showers are likely.',uv};
-  if(wet&&wet.pp>=50)return {lvl:'',chip:'rain '+wet.pp+'% at '+hhmm(wet.t),head:'Rain is '+wet.pp+'% likely around '+hhmm(wet.t)+'. No thunderstorms in the forecast for the next six hours.',uv};
-  return {lvl:'',chip:'no storms forecast',head:'No thunderstorms in the forecast for the next six hours.',uv}}
-function paintWx(){const el=$('#wxchip');if(!el)return;const o=wxOut(Date.now());if(!o){el.textContent='';return}el.className=o.lvl;el.textContent=Math.round(S.wx.temp)+'° · '+o.chip}
+  if(wet&&wet.pp>=50)return {lvl:'',chip:'rain '+wet.pp+'% at '+hhmm(wet.t),head:'Rain is '+wet.pp+'% likely around '+hhmm(wet.t)+'. Nothing stormy in the forecast for the next six hours.',uv};
+  return {lvl:'',chip:wxWord(cur&&cur.code!=null?cur.code:w.code).toLowerCase()||'fair',head:'Nothing stormy in the forecast for the next six hours.',uv}}
+function paintWx(){const el=$('#wxchip');if(!el)return;const x=active();if(x){el.className='storm';el.textContent='Play suspended · '+Math.max(0,Math.round((Date.now()-x.a)/6e4))+' min';return}const o=wxOut(Date.now());if(!o){el.textContent='';return}el.className=o.lvl;el.textContent=Math.round(S.wx.temp)+'° · '+o.chip}
 let rmap=null,rFrames=[],rTimer=0,rT=0;
 const radLbl=t=>{const e=$('#radlbl');if(e)e.textContent=t};
 function initRadar(){                                      // a second, regional map: the course in the middle, rings at 10, 25 and 50 km
@@ -546,13 +574,16 @@ async function openRadar(){
   rFrames=past.slice(-7).map(f=>({t:f.time*1000,layer:L.tileLayer(j.host+f.path+'/256/{z}/{x}/{y}/2/1_1.png',{opacity:0,maxNativeZoom:7,maxZoom:11,zIndex:10,attribution:'Radar &copy; RainViewer'}).addTo(rmap)}));
   showFrame(rFrames.length-1);
 }
-function renderWx(){
-  const now=Date.now(),w=S.wx,o=wxOut(now);let h='';
-  if(!o)h='<div class="note">The forecast has not loaded yet. It needs a data connection, and this page tries again every few minutes.</div>';
-  else{h='<div class="alert '+(o.lvl||'ok')+'">'+o.head+'</div><div class="h">Now</div><div class="box"><p><b>'+Math.round(w.temp)+'°</b>'+(w.feels!=null&&Math.abs(w.feels-w.temp)>=2?', feels like '+Math.round(w.feels)+'°':'')+', '+wxWord(w.code).toLowerCase()+
+function renderWx(force){
+  const ae=document.activeElement;if(!force&&ae&&ae.id==='stime')return;   // someone is setting the time of a stoppage
+  const now=Date.now(),w=S.wx,o=wxOut(now),x=active();let h='';
+  if(x){const m=Math.round((now-x.a)/6e4);h+='<div class="alert storm">Play suspended since '+hhmm(x.a)+(m>=1?', '+m+' min so far':'')+'. Groups on the map hold their places, and every time on this page assumes a restart now.<p>Officials wait for the storm to move well clear, commonly half an hour after the last strike nearby. Two short blasts of the siren restart play.</p><div class="btns"><input type="time" id="stime" value="'+hhmm(now)+'" aria-label="Time play restarted"><button class="btn" data-act="resume">Play restarted at this time</button></div><p><button class="lnk" data-act="unstop">Set by mistake? Undo</button></p></div>'}
+  if(!o)h+='<div class="note">The forecast has not loaded yet. It needs a data connection, and this page tries again every few minutes.</div>';
+  else{h+='<div class="alert '+(o.lvl||'ok')+'">'+o.head+(o.lvl?'':' Models often miss isolated storms, so the siren outranks this.')+'</div><div class="h">Now</div><div class="box"><p><b>'+Math.round(w.temp)+'°</b>'+(w.feels!=null&&Math.abs(w.feels-w.temp)>=2?', feels like '+Math.round(w.feels)+'°':'')+', '+wxWord(w.code).toLowerCase()+
       (w.wind!=null?'. Wind '+Math.round(w.wind)+' km/h from the '+WORD[compass(w.dir||0)]+(w.gust>w.wind+12?', gusting '+Math.round(w.gust):''):'')+'.'+(o.uv!=null?' UV '+Math.round(o.uv)+(o.uv>=11?', extreme':o.uv>=8?', very high':o.uv>=6?', high':'')+'.':'')+'</p>'+
       (w.up&&w.up.spd>=8?'<p>The wind three kilometres up is from the '+WORD[compass(w.up.dir)]+' at about '+Math.round(w.up.spd/5)*5+' km/h. Storms usually travel with it, so watch the '+WORD[compass(w.up.dir)]+' side of the radar and of the sky.</p>':'')+
-      '<p class="sm">Forecast from Open-Meteo, read at '+hhmm(w.t)+'. A forecast is a model: the radar, the sky and the siren come first.</p></div>'}
+      '<p class="sm">Forecast from Open-Meteo, read at '+hhmm(w.t)+'. The course runs its own lightning detection, which this page cannot see.</p></div>'}
+  if(!x)h+='<div class="h">Has play stopped?</div><div class="box"><p>When the siren stops play, set the time it went. The map then holds every group in place until play restarts.</p><div class="btns"><input type="time" id="stime" value="'+hhmm(now)+'" aria-label="Time play stopped"><button class="btn alt" data-act="suspend">Play stopped at this time</button></div></div>';
   $('#wxtop').innerHTML=h;h='';
   const rows=o?w.hrs.filter(x=>x.t>now-36e5&&x.t<=now+8*36e5):[];
   if(rows.length){h+='<div class="h">Next hours</div><div class="box"><table class="hrs">';
@@ -721,7 +752,8 @@ function paintHere(){                                      // the strip at the f
       s=(on.length?esc(names(on[0][0]))+' on the '+on[0][1].part:'No group on this hole')+(nx?' · next on the tee '+hhmm(nx.tA):on.length?'':' · '+elsewhere(me,now))}
     else if(w.type==='near'){b='Nearest: '+spotName(w);s=metres(w.d)+' to the '+WORD[compass(bearing(me,w.ll))]+', about '+mins(walkMin(me,w.ll))+' on foot'}
     else{b='You are '+metres(w.d)+' from the course';s='The map and plans still work from here.'}
-    if(S.me.manual)s+=' · spot set by hand';else if(fixOld())s+=' · <i>position '+Math.round((now-S.fixT)/1000)+' s old</i>';else if(S.me.acc>40)s+=' · <i>GPS rough, within '+Math.round(S.me.acc/10)*10+' m</i>'}
+    if(S.me.manual)s+=' · spot set by hand';else if(fixOld())s+=' · <i>position '+Math.round((now-S.fixT)/1000)+' s old</i>';else if(S.me.acc>40)s+=' · <i>GPS rough, within '+Math.round(S.me.acc/10)*10+' m</i>';
+    if(active()&&w.type!=='far')s='<i>Play is suspended.</i> Groups hold their places; the times on this page assume a restart now.'}
   el.innerHTML='<b>'+b+'</b><span>'+s+'</span>';
 }
 
@@ -789,7 +821,7 @@ function renderBoard(force){
   const now=Date.now(),f=S.filter;let rows=S.board;
   if(f==='fol')rows=rows.filter(p=>S.follow.has(p.k));else if(f==='rsa')rows=rows.filter(isHome);
   const chip=(id,label)=>'<button class="chipb" data-act="filter" data-f="'+id+'" aria-pressed="'+(f===id)+'">'+label+'</button>';
-  let h='<div class="story">'+story()+'</div>';
+  let h=(active()?'<div class="alert storm">Play is suspended, since '+hhmm(active().a)+'.</div>':'')+'<div class="story">'+story()+'</div>';
   h+='<div class="note">'+scoreNote()+'</div><div class="btns" style="margin:0 14px 6px"><button class="btn" data-act="paste-open">Update scores</button><a class="btn alt" href="'+OFFICIAL+'" target="_blank" rel="noopener">Official leaderboard</a></div>';
   if(S.pasteMsg)h+='<div class="note"><b>'+esc(S.pasteMsg)+'</b></div>';
   if(S.pasteOpen)h+='<div class="box" style="margin-bottom:8px"><p><b>Copy live scores across from the official leaderboard</b></p><p>1. Open the <a href="'+OFFICIAL+'" target="_blank" rel="noopener">official leaderboard</a> and let it load.<br>2. Press and hold a player\'s name, tap Select All, then Copy.<br>3. Come back here and tap Paste scores.</p><div class="btns"><button class="btn" data-act="paste-go">Paste scores</button><button class="btn alt" data-act="paste-open">Close</button></div><p style="margin-top:10px">If Paste does nothing, paste into this box yourself and tap Load.</p><textarea id="pastebox" rows="3" aria-label="Leaderboard text"></textarea><div class="btns"><button class="btn alt" data-act="paste-load">Load</button></div></div>';
@@ -819,7 +851,8 @@ function renderWatch(){
     h+='<div class="btns"><button class="btn" data-act="locate">Use my GPS</button><button class="btn alt" data-act="pick">Set my spot by hand</button></div>'}
   h+='</div>';
   const x=S.wx,xo=wxOut(now);
-  h+='<div class="h">Weather</div><div class="box">'+(xo?'<p><b>'+Math.round(x.temp)+'°</b>'+(x.wind!=null?', wind '+Math.round(x.wind)+' km/h from the '+WORD[compass(x.dir||0)]+(x.gust>x.wind+12?' with gusts of '+Math.round(x.gust):''):'')+(xo.uv!=null?', UV '+Math.round(xo.uv)+(xo.uv>=11?' (extreme)':xo.uv>=8?' (very high)':xo.uv>=6?' (high)':''):'')+'.</p><p>'+(xo.lvl?'<b>'+xo.head+'</b>':xo.head)+'</p>':'<p>The forecast has not loaded yet.</p>')+'<div class="btns"><button class="btn" data-act="wx">Radar and storm watch</button></div></div>';
+  h+='<div class="h">Weather</div><div class="box">'+(xo?'<p><b>'+Math.round(x.temp)+'°</b>'+(x.wind!=null?', wind '+Math.round(x.wind)+' km/h from the '+WORD[compass(x.dir||0)]+(x.gust>x.wind+12?' with gusts of '+Math.round(x.gust):''):'')+(xo.uv!=null?', UV '+Math.round(xo.uv)+(xo.uv>=11?' (extreme)':xo.uv>=8?' (very high)':xo.uv>=6?' (high)':''):'')+'.</p><p>'+(xo.lvl?'<b>'+xo.head+'</b>':xo.head+' Models often miss isolated storms, so the siren outranks this.')+'</p>':'<p>The forecast has not loaded yet.</p>')+'<div class="btns"><button class="btn" data-act="wx">Radar and storm watch</button></div></div>';
+  if(active())h+='<div class="alert storm">Play is suspended, since '+hhmm(active().a)+'. The plans below assume a restart now and slide while the delay lasts.</div>';
   if(on){
     const sp=w.type==='hole'?{h:w.h,kind:'green',ll:w.ll}:w,ar=arrivals(sp.h,sp.kind,now).slice(0,4);
     h+='<div class="h">Your next move</div><div class="plan" data-act="hole" data-n="'+sp.h+'"><h3>Stay put: '+spotName(sp)+(w.type==='near'||w.type==='hole'?', '+mins(walkMin(me,sp.ll))+' away':'')+'</h3>'+(ar.length?'<ol>'+ar.map(a=>'<li><b>'+(a.here?'Now':hhmm(a.tA))+'</b><span>'+esc(names(a.g))+star(a.g)+'</span></li>').join('')+'</ol>':'<p>No more groups come through here today; '+elsewhere(me,now)+'.</p>')+'</div>';
@@ -844,33 +877,81 @@ function renderWatch(){
   h+='<div class="h">Data</div><div class="box diag"><p><b>Scores:</b> '+scoreNote()+'</p><p><b>Hole layout:</b> worked out from OpenStreetMap\'s tees, fairways and greens. Dashed flags (1, 2, 7, 10, 18) are greens it does not have, placed from the fairway outline.</p><p><b>Tee sheet:</b> '+S.groups.length+' groups, '+S.players.size+' players.</p>'+(S.lastErr?'<p><b>Last error:</b> '+esc(S.lastErr)+'</p>':'')+'<p>Your position stays on this phone. Version '+VERSION+'.</p></div>';
   $('#v-watch').innerHTML=h;
 }
+const SPOT=['A birdie putt drops','A ball in a bunker','A ball in the water','A shot hits a tree','A chip goes in','A putt holed from 10 paces','A ball given to a child','A caddie paces out a yardage','A "Quiet" paddle goes up','"Get in the hole!"','A par-3 tee shot inside 3 m','A ball spins back on the green','A left-handed swing','Wildlife on the course','Grass tossed to test the wind','An autograph signed','A rules official called over','A South African birdie','An eagle','An approach inside a metre','A fist bump with a caddie','A tee shot draws a gasp','A player backs off a shot','A caddie rakes a bunker','A three-putt','Par saved from the sand','"Fore!" is shouted','A hat tipped to the crowd','A club twirl after a good shot','A putt lips out'];
+// Quiz: question, four answers (the first is right; they are shuffled on screen), then the line shown after answering.
+const QUIZ=[
+['One under par on a hole is called a…',['Birdie','Bogey','Eagle','Par'],0,'Birdie is one under. Eagle is two under, bogey one over.'],
+['Two under par on a hole is…',['An eagle','A birdie','An albatross','A double bogey'],0,'An eagle. An albatross, three under, is the rarest of all.'],
+['On the leaderboard, what does E mean?',['Level par for the week','Eliminated','Eagle on the last hole','Early finisher'],0,'E is even, or level par.'],
+['A red number on the leaderboard means the player is…',['Under par','Over par','On the last hole','In trouble'],0,'Red is under par, which is good.'],
+['What is par for the 18 holes here?',['72','70','68','74'],0,'Four par threes, ten par fours and four par fives make 72.'],
+['Which hole here has the island green?',['The 9th','The 18th','The 4th','The 17th'],0,'The 9th, a par five where the bold go for the island in two.'],
+['"Fore!" means…',['Watch out, a ball is coming','Four shots taken','Quiet please','Play is over'],0,'Cover your head: a ball is heading for people.'],
+['Where does a player want a par-four tee shot to finish?',['On the fairway','In the rough','In a bunker','Back on the tee'],0,'The fairway is the short grass; the rough beside it is harder to hit from.'],
+['Two players are tied after four rounds. What happens?',['A play-off','They share the trophy','The lower Sunday round wins','A putting contest'],0,'They play extra holes until one of them wins.'],
+['How many holes make up the whole tournament?',['72','18','36','54'],0,'Four rounds of 18.'],
+['Which player in the field won this event in 2017?',['Branden Grace','Louis Oosthuizen','Justin Rose','Dean Burmester'],0,'Branden Grace, here at Sun City.'],
+['Who in the field has won the US Open twice?',['Bryson DeChambeau','Wyndham Clark','Justin Rose','Brian Harman'],0,'DeChambeau, in 2020 and 2024. Clark and Rose have one each.'],
+['Which left-hander in the field has two Masters titles?',['Bubba Watson','Brian Harman','Louis Oosthuizen','Marco Penge'],0,'Bubba Watson, in 2012 and 2014. Harman is left-handed too; his major is The Open.'],
+['The tournament is played in honour of which South African?',['Gary Player','Ernie Els','Bobby Locke','Retief Goosen'],0,'Gary Player, who also designed this course.'],
+['How many major championships did Gary Player win?',['Nine','Three','Six','Eighteen'],0,'Nine, with at least one of each of the four majors.'],
+['What tells everyone that play has stopped for lightning?',['One long blast of the siren','A red flag on every green','Three short whistles','The scoreboards go dark'],0,'One long blast means stop at once. Two short blasts restart play.'],
+['"Up and down" means…',['Missing the green, then one chip and one putt','A hilly hole','Two putts','A shot over a tree'],0,'It saves par after a missed green.'],
+['What is this tournament often called?',["Africa's Major",'The Sun City Slam','The Bushveld Open','The Fifth Major'],0,"Africa's Major."],
+['On a par five, "going for it in two" means…',['Trying to reach the green with the second shot','Taking two putts','Playing two balls','Hitting two drivers'],0,'Reaching in two sets up a putt for eagle.'],
+['Players who began today on the 10th hole finish on the…',['9th','18th','1st','10th'],0,'They play 10 to 18, then 1 to 9.']];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function newBingo(){S.bingo={c:shuffle(SPOT.map((_,i)=>i)).slice(0,16),m:Array(16).fill(false)};LS.set('ig_bingo',S.bingo)}
+function bingoHtml(){
+  const ok=S.bingo&&Array.isArray(S.bingo.c)&&S.bingo.c.length===16&&Array.isArray(S.bingo.m)&&S.bingo.c.every(i=>SPOT[i]);if(!ok)newBingo();
+  const b=S.bingo,L=[[0,5,10,15],[3,6,9,12]];for(let r=0;r<4;r++){L.push([0,1,2,3].map(c=>r*4+c));L.push([0,1,2,3].map(c=>c*4+r))}
+  const won=L.filter(l=>l.every(i=>b.m[i])),hit=new Set([].concat(...won)),n=b.m.filter(Boolean).length;
+  let h='<div class="box"><h3>Spotter\'s bingo</h3><p>Sixteen things to spot out on the course, and every phone gets a different card. Tap a square when you see it. Four in a row wins.</p>'+(won.length?'<p class="win">Bingo! '+(won.length>1?won.length+' lines.':'A full line.')+' Call it out.</p>':'<p class="sm">'+n+' of 16 spotted.</p>')+'<div class="bg">';
+  b.c.forEach((ix,i)=>{h+='<button class="bc'+(b.m[i]?' on':'')+(hit.has(i)?' won':'')+'" data-act="bingo" data-i="'+i+'" aria-pressed="'+!!b.m[i]+'">'+esc(SPOT[ix])+'</button>'});
+  return h+'</div><div class="btns"><button class="btn alt" data-act="bingo-new">'+(S.bingoAsk?'Tap again to swap this card':'New card')+'</button></div></div>'}
+function newQuiz(){const q=shuffle(QUIZ.map((_,i)=>i)).slice(0,10);S.quiz={q,o:q.map(()=>shuffle([0,1,2,3])),i:0,score:0,pick:null}}
+function quizHtml(){
+  if(!S.quiz)newQuiz();const z=S.quiz;
+  if(z.i>=z.q.length)return '<div class="box"><h3>'+z.score+' out of '+z.q.length+'</h3><p>'+(z.score>=9?'Caddie material.':z.score>=6?'You can hold your own at the ropes.':'There is more in Basics, and a second go costs nothing.')+'</p><div class="btns"><button class="btn" data-act="quiz-new">Play again</button></div></div>';
+  const Q=QUIZ[z.q[z.i]];let h='<div class="box"><h3>Question '+(z.i+1)+' of '+z.q.length+'</h3><p><b>'+esc(Q[0])+'</b></p><div class="qz">';
+  for(const k of z.o[z.i])h+='<button class="qo'+(z.pick==null?'':k===Q[2]?' ok':k===z.pick?' no':'')+'" data-act="quiz-pick" data-k="'+k+'"'+(z.pick!=null?' disabled':'')+'>'+esc(Q[1][k])+'</button>';
+  h+='</div>';if(z.pick!=null)h+='<p><b>'+(z.pick===Q[2]?'Right.':'Not this time.')+'</b> '+esc(Q[3])+'</p><div class="btns"><button class="btn" data-act="quiz-next">'+(z.i+1<z.q.length?'Next question':'See my score')+'</button></div>';
+  return h+'<p class="sm" style="margin-top:8px">Score so far: '+z.score+'. Ten questions, drawn from a pool of '+QUIZ.length+'.</p></div>'}
 function renderGuide(force){
   const ae=document.activeElement;if(!force&&ae&&/^(gname|gpick)$/.test(ae.id))return;   // someone is typing in the contest form
   const now=Date.now();
-  let h='<div class="g"><div class="h">New to golf?</div><div class="box"><h3>Golf in a minute</h3><p>Every hole has a <b>par</b>: the shots a top player should need, three, four or five. The 18 holes here add up to 72.</p><p>Scores are counted against par. <b>−6</b> means six shots better than par for the week, <b>E</b> is level, <b>+2</b> is two over. Lowest wins.</p><p>One under par on a hole is a <b>birdie</b>, two under an <b>eagle</b>. One over is a <b>bogey</b>, two over a double bogey.</p><p>The tournament is four rounds, Thursday to Sunday, with 66 players and nobody sent home early. The four-day total decides it; a tie goes to a play-off.</p><p>Players go round in small groups. In the first two rounds half the field starts on the 1st hole and half on the 10th. From round two, tee times run in score order, so the leaders go out last and finish last.</p></div>';
-  h+='<div class="box"><h3>On the course</h3><p><b>Still and quiet</b> when a player stands over the ball. Marshals raise a paddle; cheer once the ball has landed.</p><p><b>Phone on silent</b>, and no photos while someone is swinging.</p><p><b>Stay outside the ropes</b> and cross a fairway only at a crossing when a marshal waves you over.</p><p><b>A ball near your feet</b> stays exactly where it is. A shout of "Fore!" means one is coming: cover your head.</p><p><b>Sun and storms.</b> Hat, sunscreen, water. A siren means play has stopped for lightning: leave the open course and follow the marshals.</p></div>';
-  h+='<div class="box"><h3>Three ways to watch</h3><p><b>Camp.</b> Pick a place where several holes meet and let the field come to you. Behind a green you see approach shots land and every putt; a par three shows you a whole hole from one spot.</p><p><b>Follow.</b> Walk with one group. Stay a shot ahead: when they hit, walk on to where the ball will land.</p><p><b>Sweep.</b> Walk the holes backwards, green to tee. Every group in the field comes past you.</p><div class="btns"><button class="btn" data-act="tab" data-v="watch">Plan it for where I am</button></div></div>';
+  let h='<div class="g"><div class="chips">'+[['basics','Basics'],['bingo','Bingo'],['quiz','Quiz'],['contest','Contest']].map(t=>'<button class="chipb" data-act="gtab" data-t="'+t[0]+'" aria-pressed="'+(S.gtab===t[0])+'">'+t[1]+'</button>').join('')+'</div>';
+  if(S.gtab==='bingo')h+=bingoHtml();
+  else if(S.gtab==='quiz')h+=quizHtml();
+  else if(S.gtab==='contest'){
   h+='<div class="box"><h3>Make it a contest</h3><p>Everyone picks a player. The best round today wins; if two are level, the better total for the week.</p>';
   const gr=gameRows();
   if(gr.length){h+='<ol class="gm">';gr.forEach((r,i)=>{const q=r.p;h+='<li><b>'+(i+1)+'</b><span><b>'+esc(r.e.n)+'</b><i>'+(q?esc(q.name)+' · today '+(q.today==null?'–':fmtPar(q.today))+' · total '+fmtPar(q.tot):'not in the field')+'</i></span><button class="x" data-act="game-del" data-i="'+S.game.indexOf(r.e)+'" aria-label="Remove '+esc(r.e.n)+'">×</button></li>'});h+='</ol>'}
   h+='<div class="gf"><input id="gname" maxlength="20" placeholder="Name" autocomplete="off" aria-label="Name"><select id="gpick" aria-label="Player"><option value="">Pick a player</option>'+[...S.players.values()].sort((a,b)=>a.sur.localeCompare(b.sur)).map(q=>'<option value="'+q.k+'">'+esc(q.sur+', '+q.name.split(' ')[0])+' ('+fmtPar(q.tot)+')</option>').join('')+'</select></div>'+(S.gameMsg?'<p style="margin-top:8px"><b>'+esc(S.gameMsg)+'</b></p>':'')+'<div class="btns"><button class="btn" data-act="game-add">Add</button>'+(S.game.length?'<button class="btn alt" data-act="game-share">Share the contest</button>':'')+'</div><p style="margin-top:8px">Picked players get a star, so they stay named on the map. Names stay on this phone unless you share the contest link.</p></div>';
+  }else{
+  h+='<div class="box"><h3>Golf in a minute</h3><p>Every hole has a <b>par</b>: the shots a top player should need, three, four or five. The 18 holes here add up to 72.</p><p>Scores are counted against par. <b>−6</b> means six shots better than par for the week, <b>E</b> is level, <b>+2</b> is two over. Lowest wins.</p><p>One under par on a hole is a <b>birdie</b>, two under an <b>eagle</b>. One over is a <b>bogey</b>, two over a double bogey.</p><p>The tournament is four rounds, Thursday to Sunday, with 66 players and nobody sent home early. The four-day total decides it; a tie goes to a play-off.</p><p>Players go round in small groups. In the first two rounds half the field starts on the 1st hole and half on the 10th. From round two, tee times run in score order, so the leaders go out last and finish last.</p></div>';
+  h+='<div class="box"><h3>On the course</h3><p><b>Still and quiet</b> when a player stands over the ball. Marshals raise a paddle; cheer once the ball has landed.</p><p><b>Phone on silent</b>, and no photos while someone is swinging.</p><p><b>Stay outside the ropes</b> and cross a fairway only at a crossing when a marshal waves you over.</p><p><b>A ball near your feet</b> stays exactly where it is. A shout of "Fore!" means one is coming: cover your head.</p><p><b>Sun and storms.</b> Hat, sunscreen, water. A siren means play has stopped for lightning: leave the open course and follow the marshals.</p></div>';
+  h+='<div class="box"><h3>Three ways to watch</h3><p><b>Camp.</b> Pick a place where several holes meet and let the field come to you. Behind a green you see approach shots land and every putt; a par three shows you a whole hole from one spot.</p><p><b>Follow.</b> Walk with one group. Stay a shot ahead: when they hit, walk on to where the ball will land.</p><p><b>Sweep.</b> Walk the holes backwards, green to tee. Every group in the field comes past you.</p><div class="btns"><button class="btn" data-act="tab" data-v="watch">Plan it for where I am</button></div></div>';
   h+='<div class="box"><h3>Players to know</h3><div class="btns" style="margin:0 0 6px"><button class="btn alt" data-act="follow-home">Follow all the South Africans</button></div>';
   for(const k of KNOWN){const p=S.players.get(key(k[0]));if(!p)continue;const g=S.groupOf.get(p.k),pr=g?locate(g,now):null,fol=S.follow.has(p.k);
     h+='<div class="kp"><div data-act="group" data-id="'+(g?g.id:'')+'"><b>'+esc(p.name)+' <span style="display:inline;color:var(--mute);font-weight:400">'+esc(p.pos)+', '+fmtPar(p.tot)+(pr&&pr.state==='on'?', hole '+pr.h:pr&&pr.state==='done'?', finished':'')+'</span></b><span>'+esc(k[1])+'</span></div><button class="st'+(fol?' on':'')+'" data-act="star" data-k="'+p.k+'" aria-pressed="'+fol+'" aria-label="Follow '+esc(p.name)+'">★</button></div>'}
   h+='</div><div class="box"><h3>Words you will hear</h3><dl><dt>Tee</dt><dd>where each hole starts.</dd><dt>Fairway</dt><dd>the short grass you aim for; the <b>rough</b> either side is longer and harder to hit from.</dd><dt>Green</dt><dd>the smooth surface around the hole, for putting. The <b>pin</b> is the flagstick.</dd><dt>Bunker</dt><dd>a sand pit.</dd><dt>Drive</dt><dd>the first, longest shot on a par four or five.</dd><dt>Approach</dt><dd>the shot played to the green.</dd><dt>Lay up</dt><dd>to hit short on purpose, usually to stay out of water.</dd><dt>Going for it in two</dt><dd>trying to reach a par-five green in two shots when the usual way takes three.</dd><dt>Up and down</dt><dd>missing the green, then getting the ball in with one chip and one putt.</dd><dt>Dogleg</dt><dd>a hole that bends.</dd><dt>Thru</dt><dd>holes finished so far today.</dd><dt>Caddie</dt><dd>carries the bag and helps choose the shot.</dd><dt>Standard bearer</dt><dd>the volunteer with each group whose board shows every player\'s score for the week.</dd></dl></div>';
-  h+='<div class="box"><h3>Bring your friends in</h3><p>This page is a plain web link, so anyone with you can open it on their own phone.</p><div class="btns"><button class="btn" data-act="share">Share the link</button></div>'+(S.shareMsg?'<p style="margin-top:8px"><b>'+esc(S.shareMsg)+'</b></p>':'')+'</div></div>';
-  $('#v-guide').innerHTML=h;
+  h+='<div class="box"><h3>Bring your friends in</h3><p>This page is a plain web link, so anyone with you can open it on their own phone.</p><div class="btns"><button class="btn" data-act="share">Share the link</button></div>'+(S.shareMsg?'<p style="margin-top:8px"><b>'+esc(S.shareMsg)+'</b></p>':'')+'</div>';
+  }
+  $('#v-guide').innerHTML=h+'</div>';
 }
 function closeCard(){if(!S.sel)return;S.sel=null;S.fixOpen=false;$('#card').hidden=true;drawNav(null);drawGroups()}
+function callIt(n,part){const P=PAR[n-1];return part==='green'?'How many putts will the three of them need in all? Six is par for it.':n===9?'Who goes for the island green in two, and does anyone find the water?':n===17?'Does everyone clear the lake, and who makes par?':P===3?'How many of the group hit the green from the tee?':P===5?'Does anyone reach the green in two shots?':'Whose approach finishes closest to the flag?'}
 function renderCard(){
   const el=$('#card');if(!S.sel){el.hidden=true;return}const now=Date.now(),me=myLL();let h='',target=null;
   if(S.sel.t==='g'){const g=S.groups.find(x=>x.id===S.sel.id);if(!g){closeCard();return}const pr=locate(g,now);
-    const title=pr.state==='pre'?'Tees off '+hhmm(g.time):pr.state==='done'?'Finished':'On hole '+pr.h+', '+pr.part;
+    const title=pr.state==='pre'?'Tees off '+hhmm(g.time):pr.state==='done'?'Finished':active()?'Stopped on hole '+pr.h:'On hole '+pr.h+', '+pr.part;
     h+='<div class="ch"><h2>'+title+'<small>'+(pr.state==='on'&&!S.feed.live?'Estimate; started '+hhmm(g.time)+' on the '+(g.start===1?'1st':'10th')+'.':'Started '+hhmm(g.time)+' on the '+(g.start===1?'1st':'10th')+'.')+'</small></h2><button class="x" data-act="close" aria-label="Close">×</button></div>';
     for(const p of g.players.slice().sort((a,b)=>(a.posN||999)-(b.posN||999))){const fol=S.follow.has(p.k);h+='<div class="cp"><span class="pos">'+esc(p.pos)+'</span><span class="nm"><b>'+esc(p.name)+'</b>'+(p.ctry?'<i>'+esc(p.ctry)+'</i>':'')+'</span><span class="sc '+cls(p.tot)+'">'+fmtPar(p.tot)+'</span><span class="td">'+(p.today==null?'–':fmtPar(p.today))+'</span><button class="st'+(fol?' on':'')+'" data-act="star" data-k="'+p.k+'" aria-pressed="'+fol+'" aria-label="Follow '+esc(p.name)+'">★</button></div>'}
     if(pr.state==='on'){const H=S.holeBy[pr.h],t=spotTimes(g,pr.h,'green'),nx=pr.i<17?g.seq[pr.i+1]:0;target=groupLL(g,pr);
-      h+='<p class="cm">'+(t[0]>now?'Reaches the '+pr.h+' green about <b>'+hhmm(t[0])+'</b>':'On the '+pr.h+' green until about <b>'+hhmm(t[1])+'</b>')+(nx?', then the '+nx+' tee about <b>'+hhmm(etaAt(g,g.st[pr.i+1]))+'</b>.':'.')+' Finishes about '+hhmm(etaAt(g,g.en[17]))+'.</p>';
+      h+='<p class="cm">'+(active()?'<b>Play is suspended.</b> These times assume a restart now. ':'')+(t[0]>now?'Reaches the '+pr.h+' green about <b>'+hhmm(t[0])+'</b>':'On the '+pr.h+' green until about <b>'+hhmm(t[1])+'</b>')+(nx?', then the '+nx+' tee about <b>'+hhmm(etaAt(g,g.st[pr.i+1]))+'</b>.':'.')+' Finishes about '+hhmm(etaAt(g,g.en[17]))+'.</p>';
       if(me&&H){const d=dist(me,H.green);if(d<=5000)h+='<p class="cm">From you: the '+pr.h+' green is <b>'+metres(d)+'</b> '+compass(bearing(me,H.green))+', about '+mins(walkMin(me,H.green))+' on foot'+(target?'; the group is '+metres(dist(me,target))+' away.':'.')+'</p>'}
+      h+='<p class="cm"><b>Call it:</b> '+callIt(pr.h,pr.part)+'</p>';
       h+='<div class="btns"><button class="btn alt" data-act="fix">Wrong hole? Fix it</button><button class="btn alt" data-act="hole" data-n="'+pr.h+'">About hole '+pr.h+'</button></div>';
       if(S.fixOpen){h+='<div class="fix">';for(let n=1;n<=18;n++)h+='<button data-act="fixhole" data-n="'+n+'">'+n+'</button>';h+='</div><p class="cm">Pick the hole you can see them on. The other groups shift to match that pace.</p>'}}
   }else{const n=S.sel.n,H=S.holeBy[n],P=PAR[n-1],ar=arrivals(n,'green',now),here=ar.filter(a=>a.here),next=ar.filter(a=>!a.here).slice(0,4);if(H)target=H.green;
@@ -880,13 +961,14 @@ function renderCard(){
     if(next.length){h+='<ul class="arr">';for(const a of next)h+='<li data-act="group" data-id="'+a.g.id+'"><b>'+hhmm(a.tA)+'</b><span>'+esc(names(a.g))+(starred(a.g).length?' ★':'')+'</span></li>';h+='</ul>'}else if(!here.length)h+='<p class="cm">No more groups are due here today.</p>';
     if(H){if(me){const d=dist(me,H.green);if(d<=5000)h+='<p class="cm">From you: green <b>'+metres(d)+'</b> '+compass(bearing(me,H.green))+', about '+mins(walkMin(me,H.green))+'; tee '+metres(dist(me,H.tee))+' '+compass(bearing(me,H.tee))+'.</p>'}
       const near=[];for(const o of S.geo.holes)if(o.n!==n)for(const kind of ['tee','green'])if(dist(H.green,o[kind])<=95)near.push(o.n+(kind==='tee'?' tee':' green'));
-      h+='<p class="cm"><b>Where to stand:</b> '+(P===3?'behind the green and you see the whole hole, tee shot to last putt.':'behind the green, on the line of the hole, so approach shots come straight at you.')+(near.length?' The '+near.join(' and the ')+' '+(near.length>1?'are':'is')+' a short step away.':'')+' '+sunHint(H.green)+' '+windOn(H)+'</p>'}}
+      h+='<p class="cm"><b>Where to stand:</b> '+(P===3?'behind the green and you see the whole hole, tee shot to last putt.':'behind the green, on the line of the hole, so approach shots come straight at you.')+(near.length?' The '+near.join(' and the ')+' '+(near.length>1?'are':'is')+' a short step away.':'')+' '+sunHint(H.green)+' '+windOn(H)+'</p>'}
+    const cg=here[0]||next[0];if(cg)h+='<p class="cm"><b>Call it for '+esc(names(cg.g))+':</b> '+callIt(n,'')+' Everyone calls it before the shot.</p>'}
   el.innerHTML=h;el.hidden=false;drawNav(target);
 }
 function openGroup(id,jump){if(!id)return;S.sel={t:'g',id};S.fixOpen=false;if(jump)show('map');const g=S.groups.find(x=>x.id===id);if(g&&jump){const pr=locate(g,Date.now());if(pr.state==='on')focus(groupLL(g,pr),16.5)}renderCard();drawGroups()}
 function openHole(n,jump){S.sel={t:'h',n};S.fixOpen=false;if(jump){show('map');const H=S.holeBy[n];if(H)focus(H.green,16.5)}renderCard();drawGroups()}
 function show(v){if(v!==S.view){S.pasteOpen=false;S.pasteMsg=''}S.view=v;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v||(v==='wx'&&b.dataset.v==='watch')?'page':'false'));if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),60);if(v==='wx')setTimeout(openRadar,80);else stopRadar();render(true)}
-function render(force){try{paintHeader();paintMsg();paintHere();paintWx();if(S.view==='board')renderBoard(force);else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles();else if(S.view==='guide')renderGuide(force);else if(S.view==='wx')renderWx()}catch(e){S.lastErr=String(e&&e.message||e)}}
+function render(force){try{paintHeader();paintMsg();paintHere();paintWx();if(S.view==='board')renderBoard(force);else if(S.view==='watch')renderWatch();else if(S.view==='holes')renderHoles();else if(S.view==='guide')renderGuide(force);else if(S.view==='wx')renderWx(force)}catch(e){S.lastErr=String(e&&e.message||e)}}
 let softT=0;function softRender(){const n=Date.now();if(n-softT<4000||S.view!=='watch')return;softT=n;if(document.activeElement&&document.activeElement.id==='pace')return;render()}
 function doImport(text){const r=importScores(text||'');S.pasteMsg=r.msg;if(r.ok)S.pasteOpen=false;drawGroups();paintHeader();paintHere();renderBoard(true)}
 
@@ -922,9 +1004,18 @@ document.addEventListener('click',e=>{
     else if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>{S.gameMsg='Contest link copied.';renderGuide(true)},()=>{})}
   else if(a==='wx')show('wx');
   else if(a==='rad-play')playRadar();
-  else if(a==='ftb-flash'){S.ftb={t0:Date.now()};renderWx()}
-  else if(a==='ftb-bang'){if(S.ftb)S.ftb.s=(Date.now()-S.ftb.t0)/1000;renderWx()}
-  else if(a==='ftb-clear'){S.ftb=null;renderWx()}
+  else if(a==='ftb-flash'){S.ftb={t0:Date.now()};renderWx(true)}
+  else if(a==='ftb-bang'){if(S.ftb)S.ftb.s=(Date.now()-S.ftb.t0)/1000;renderWx(true)}
+  else if(a==='ftb-clear'){S.ftb=null;renderWx(true)}
+  else if(a==='suspend'||a==='resume'||a==='unstop'){const v=($('#stime')||{}).value||'',now=Date.now();let t=/^\d\d:\d\d$/.test(v)?Date.parse(DAYKEY+'T'+v+':00+02:00'):now;if(isNaN(t)||t>now)t=now;
+    if(a==='suspend')stopPlay(t);else if(a==='resume')restartPlay(t);else if(active()){S.stops.pop();saveStops()}
+    drawGroups();render(true);if(S.sel)renderCard()}
+  else if(a==='gtab'){S.gtab=el.dataset.t;LS.set('ig_gtab',S.gtab);S.bingoAsk=false;renderGuide(true);$('#v-guide').scrollTop=0}
+  else if(a==='bingo'){const i=+el.dataset.i;if(S.bingo){S.bingo.m[i]=!S.bingo.m[i];LS.set('ig_bingo',S.bingo)}S.bingoAsk=false;renderGuide(true)}
+  else if(a==='bingo-new'){if(S.bingoAsk){newBingo();S.bingoAsk=false}else S.bingoAsk=true;renderGuide(true)}
+  else if(a==='quiz-pick'){const z=S.quiz;if(z&&z.pick==null){z.pick=+el.dataset.k;if(z.pick===QUIZ[z.q[z.i]][2])z.score++;renderGuide(true)}}
+  else if(a==='quiz-next'){const z=S.quiz;if(z){z.i++;z.pick=null;renderGuide(true)}}
+  else if(a==='quiz-new'){newQuiz();renderGuide(true)}
   else if(a==='windy'){const w=$('#windy');if(w&&!w.firstChild){w.innerHTML='<iframe src="'+LINKS.windy+'" title="Windy radar and lightning" referrerpolicy="no-referrer" allowfullscreen></iframe>';el.hidden=true}}
   else if(a==='share'){const url=location.href.split('#')[0],done=m=>{S.shareMsg=m;if(S.view==='guide')renderGuide(true)};
     if(navigator.share)navigator.share({title:'In Situ Golf Tracker',text:'Live map for the Nedbank Golf Challenge',url}).catch(()=>{});
@@ -943,7 +1034,7 @@ loadBase();buildGroups();if(S.manualT)reconcile(S.manualT);rank();
 function readGame(){                                      // a shared contest link: #g=Name~player|Name~player
   const m=location.hash.match(/[#&]g=([^&]+)/);if(!m)return false;let ok=false;
   try{const a=decodeURIComponent(m[1]).split('|').map(x=>x.split('~')).filter(x=>x.length===2&&x[0]&&S.players.has(x[1])).slice(0,12).map(x=>({n:x[0].replace(/[<>&]/g,'').slice(0,20),k:x[1]}));
-    if(a.length){S.game=a;LS.set('ig_game',a);a.forEach(e=>S.follow.add(e.k));LS.set('ig_follow',[...S.follow]);ok=true}}catch(e){}
+    if(a.length){S.gtab='contest';S.game=a;LS.set('ig_game',a);a.forEach(e=>S.follow.add(e.k));LS.set('ig_follow',[...S.follow]);ok=true}}catch(e){}
   try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}return ok}
 const startView=readGame()?'guide':'';
 window.addEventListener('hashchange',()=>{if(readGame()){drawGroups();show('guide')}});
@@ -952,12 +1043,12 @@ render();drawGroups();
 loadGeo();pollFeed();pollWx();if(startView)show(startView);
 if(LS.get('ig_gps',0)===1)startGps(false);
 setInterval(()=>{drawGroups();paintHeader();paintHere();paintWx();if(S.sel&&!S.fixOpen)renderCard()},15000);
-setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&/^(pace|pastebox|gname|gpick)$/.test(document.activeElement.id)))render()},30000);
+setInterval(()=>{if(S.view!=='map'&&!(document.activeElement&&/^(pace|pastebox|gname|gpick|stime)$/.test(document.activeElement.id)))render()},30000);
 setInterval(()=>{if(!document.hidden)pollFeed()},60000);
 setInterval(()=>{if(!document.hidden)pollWx()},10*6e4);
 setInterval(()=>{if(S.view==='wx'&&!document.hidden)openRadar()},6e4);
 setInterval(()=>{if(S.watch==null||document.hidden)return;if(Date.now()-Math.max(S.fixT,S.watchT)>12000)openWatch();drawMe()},5000);   // fixes dried up: reopen the watch
-window.__ig={S,wxOut,locate,etaAt,rank,applyEspn,importScores,sun,hubs,chase,sweep,leaders,whereAmI,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
+window.__ig={S,wxOut,active,eff,stopPlay,restartPlay,locate,etaAt,rank,applyEspn,importScores,sun,hubs,chase,sweep,leaders,whereAmI,arrivals,buildGroups,reconcile,spotTimes,setGroupHole,render,show};
 })();
 </script>
 </body>
